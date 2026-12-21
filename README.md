@@ -7,3 +7,6 @@ Game labirin gelap berbasis **Rust + WebAssembly** (Vector Valley, Aljabar Linea
 
 # Development
 Game ini akan memuat 4 topik Aljabar Linear dan mengimplementasi "Open World" untuk keseluruhan map game.
+
+Created by:
+The endless Farras and The emperor Rasyad
