@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Torch Maze — Praktikum Aljabar Linear</title>
+  <style>
+    :root {
+      --bg: #080a0f;
+      --panel: rgba(14, 18, 26, 0.94);
+      --border: #2c384b;
+      --accent: #f2c94c;
+      --cyan: #67d8f0;
+      --danger: #ef5b67;
+      --ok: #6be89c;
+      --text: #e6ecf4;
+      --muted: #8b9bb0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at top, #141a26, #07090d 70%);
+      color: var(--text);
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      user-select: none;
+    }
+    .game-shell {
+      position: relative;
+      width: min(100vw - 24px, 1080px);
+      aspect-ratio: 16 / 9;
+      background: #05070a;
+      border: 2px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 22px 60px rgba(0, 0, 0, 0.65);
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      cursor: crosshair;
+    }
+    .hud {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 12px 14px;
+    }
+    .hud-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+    }
+    .stats-card {
+      background: rgba(10, 14, 20, 0.78);
+      border: 1px solid rgba(103, 216, 240, 0.25);
+      border-radius: 8px;
+      padding: 8px 10px;
+      min-width: 210px;
+      backdrop-filter: blur(2px);
+    }
+    .bar-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      margin-bottom: 5px;
+    }
+    .bar-row:last-child { margin-bottom: 0; }
+    .bar-track {
+      flex: 1;
+      height: 9px;
+      background: #1c222e;
+      border-radius: 4px;
+      overflow: hidden;
+      border: 1px solid #313d52;
+    }
+    .bar-fill { height: 100%; transition: width 80ms linear; }
+    .hp-fill { background: linear-gradient(90deg, #e04656, #ff8177); }
+    .bat-fill { background: linear-gradient(90deg, #d89b1e, #ffe066); }
+    .floor-badge {
+      background: rgba(10, 14, 20, 0.82);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      text-align: right;
+      font-size: 12px;
+    }
+    .floor-badge strong { color: var(--accent); display: block; font-size: 13px; }
+    .top-actions {
+      display: flex;
+      gap: 6px;
+      justify-content: flex-end;
+      margin-top: 6px;
+      pointer-events: auto;
+    }
+    .btn-mini {
+      background: rgba(20, 26, 38, 0.9);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 4px 8px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .btn-mini:hover { border-color: var(--cyan); color: var(--cyan); }
+    .hud-bottom {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+    .prompt-pill {
+      background: rgba(10, 14, 20, 0.88);
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+    }
+    .toast-pill {
+      background: rgba(12, 18, 28, 0.86);
+      border-left: 3px solid var(--cyan);
+      padding: 5px 12px;
+      border-radius: 4px;
+      font-size: 12px;
+      color: var(--text);
+    }
+    .hotbar {
+      display: flex;
+      gap: 6px;
+      background: rgba(10, 14, 20, 0.82);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 5px 8px;
+      font-size: 11px;
+      pointer-events: auto;
+    }
+    .slot {
+      padding: 4px 8px;
+      border-radius: 5px;
+      border: 1px solid #2b3547;
+      background: #131823;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .slot.active { border-color: var(--accent); color: var(--accent); background: #232015; }
+    .slot.on { border-color: var(--ok); color: var(--ok); }
+    .subtitle-bar {
+      max-width: 82%;
+      background: rgba(8, 10, 16, 0.9);
+      border: 1px solid rgba(242, 201, 76, 0.45);
+      border-radius: 6px;
+      padding: 8px 14px;
+      font-size: 12px;
+      line-height: 1.45;
+      color: #f4e6b8;
+      text-align: center;
+    }
+    .modal-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(4, 6, 10, 0.84);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 20;
+    }
+    .modal {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      width: min(560px, 100%);
+      max-height: 92%;
+      overflow-y: auto;
+      padding: 20px 22px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6);
+    }
+    .modal h2 { margin: 0 0 6px; color: var(--accent); font-size: 19px; }
+    .modal p.sub { margin: 0 0 14px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    input[type="text"], input[type="password"] {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid #35445c;
+      background: #0d121b;
+      color: var(--text);
+      font-size: 13px;
+    }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+      gap: 10px;
+      margin: 12px 0 14px;
+    }
+    .btn-row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; flex-wrap: wrap; }
+    .btn {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      background: #1a2232;
+      color: var(--text);
+    }
+    .btn-primary { background: var(--accent); color: #16140c; border-color: var(--accent); }
+    .btn-primary:hover { filter: brightness(1.06); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .status-msg { font-size: 12px; margin-top: 8px; min-height: 18px; }
+    .status-err { color: var(--danger); }
+    .status-ok { color: var(--ok); }
+    .lift-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+    .lift-btn {
+      text-align: left;
+      padding: 10px 12px;
+      border-radius: 7px;
+      border: 1px solid #334157;
+      background: #121826;
+      color: var(--text);
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .lift-btn:hover:not(:disabled) { border-color: var(--accent); }
+    .lift-btn.current { border-color: var(--ok); }
+    .lift-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .audit-table { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 10px; }
+    .audit-table th, .audit-table td {
+      border-bottom: 1px solid #263144;
+      padding: 5px 6px;
+      text-align: left;
+      word-break: break-all;
+    }
+    .hidden { display: none !important; }
+    .footer-hint {
+      margin-top: 8px;
+      font-size: 11px;
+      color: var(--muted);
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="game-shell">
+    <canvas id="screen" width="320" height="180"></canvas>
+
+    <!-- HUD Overlay -->
+    <div id="hud" class="hud hidden">
+      <div class="hud-top">
+        <div class="stats-card">
+          <div class="bar-row">
+            <span style="width:32px">HP</span>
+            <div class="bar-track"><div id="hpBar" class="bar-fill hp-fill" style="width:100%"></div></div>
+            <span id="hpText" style="width:30px;text-align:right">100</span>
+          </div>
+          <div class="bar-row">
+            <span style="width:32px">BAT</span>
+            <div class="bar-track"><div id="batBar" class="bar-fill bat-fill" style="width:100%"></div></div>
+            <span id="batText" style="width:30px;text-align:right">100%</span>
+          </div>
+          <div class="bar-row" style="font-size:10px;color:#8b9bb0;margin-top:4px;justify-content:space-between">
+            <span id="puzzleProgress">Terminal: 0/6</span>
+            <span id="spottedText">Terlihat: 0</span>
+          </div>
+        </div>
+
+        <div>
+          <div class="floor-badge">
+            <strong id="floorTitle">SL-1: Transisi &amp; Penyimpanan</strong>
+            <span id="combatHeader" class="hidden" style="color:#ff848c">COMBAT 1v1</span>
+          </div>
+          <div class="top-actions">
+            <button id="btnSave" class="btn-mini">Save</button>
+            <button id="btnAudit" class="btn-mini">Audit Log</button>
+            <button id="btnMute" class="btn-mini">Audio: ON</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-bottom">
+        <div id="subtitleBar" class="subtitle-bar hidden"></div>
+        <div id="toastPill" class="toast-pill hidden"></div>
+        <div id="promptPill" class="prompt-pill hidden"></div>
+        <div id="hotbar" class="hotbar">
+          <button id="slotMelee" class="slot active">[1] Melee</button>
+          <button id="slotGun" class="slot">[2] Handgun (0)</button>
+          <button id="slotTorch" class="slot on">[F] Senter ON</button>
+          <span class="slot" style="cursor:default">[E] Interaksi</span>
+        </div>
+        <div id="combatHint" class="hotbar hidden">
+          <span class="slot active">A/D Gerak</span>
+          <span class="slot active">J/Z Serang/Tembak</span>
+          <span class="slot active">K/X Berat/Reload</span>
+          <span class="slot active">L/Shift Tangkis</span>
+          <span class="slot active">Space Dash</span>
+          <button id="btnFlee" class="slot">[Esc] Kabur</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Login Modal -->
+    <div id="loginModal" class="modal-backdrop">
+      <div class="modal">
+        <h2>TORCH MAZE</h2>
+        <p class="sub">
+          Sub-Level 1–7 Laboratorium · Base <code>starter4</code> + Pixel Framebuffer <code>320×180</code> (16:9).<br/>
+          Login pertama dengan nama baru otomatis membuat akun SQLite.
+        </p>
+        <div style="display:grid;gap:10px">
+          <div>
+            <label for="username">Username</label>
+            <input id="username" type="text" placeholder="contoh: kroyte-01" value="kroyte-demo" />
+          </div>
+          <div>
+            <label for="password">Password</label>
+            <input id="password" type="password" placeholder="kata sandi" value="TorchMaze01!" />
+          </div>
+        </div>
+        <div id="loginStatus" class="status-msg"></div>
+        <div class="btn-row">
+          <button id="btnLogin" class="btn btn-primary">Masuk &amp; Mulai</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Terminal Puzzle Modal -->
+    <div id="terminalModal" class="modal-backdrop hidden">
+      <div class="modal">
+        <h2 id="termTitle">Terminal</h2>
+        <p id="termPrompt" class="sub"></p>
+        <div id="termFields" class="form-grid"></div>
+        <div id="termStatus" class="status-msg"></div>
+        <div class="btn-row">
+          <button id="btnTermClose" class="btn">Tutup</button>
+          <button id="btnTermSubmit" class="btn btn-primary">Verifikasi</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Elevator Modal -->
+    <div id="elevatorModal" class="modal-backdrop hidden">
+      <div class="modal">
+        <h2>Panel Lift Laboratorium</h2>
+        <p class="sub">Pilih sub-level yang sudah terbuka. Progres senjata, HP, dan baterai ikut terbawa.</p>
+        <div id="liftList" class="lift-list"></div>
+        <div class="btn-row">
+          <button id="btnLiftClose" class="btn">Batal</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over / Bad Ending Modal -->
+    <div id="gameOverModal" class="modal-backdrop hidden">
+      <div class="modal">
+        <h2 id="gameOverTitle" style="color:var(--danger)">Kroyte Tumbang</h2>
+        <p id="gameOverText" class="sub">Sorotan senter jatuh ke lantai laboratorium. Bangkit kembali di ruang lift lantai ini?</p>
+        <div class="btn-row">
+          <button id="btnRetry" class="btn btn-primary">Bangkit di Lift</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Good Ending Modal (SL-7 Core Chamber) -->
+    <div id="victoryModal" class="modal-backdrop hidden">
+      <div class="modal">
+        <h2 style="color:var(--ok)">Good Ending — Menepati Janji</h2>
+        <p class="sub" style="color:#e6ecf4">
+          Ilmuwan gila akhirnya tumbang. Kroyte segera melepaskan ikatan Crest dan menggendong adiknya naik meninggalkan labirin bawah tanah. Di luar gedung, hujan mulai reda dan cahaya fajar mulai menyentuh langit.<br/><br/>
+          Kroyte mendudukkan Crest di tempat yang aman, lalu meletakkan boneka teddy bear putih itu kembali ke pelukan adiknya.<br/>
+          <em>“Maaf, Crest… kakak salah sudah bawa kamu ke tempat itu. Maaf.”</em><br/><br/>
+          Crest hanya memeluk boneka itu erat-erat di dalam pelukan kakaknya. Mereka berhasil keluar hidup-hidup, dan Kroyte telah menepati janjinya.
+        </p>
+        <div class="btn-row">
+          <button id="btnVictoryContinue" class="btn btn-primary">Lanjut Jelajah</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Audit Log Modal -->
+    <div id="auditModal" class="modal-backdrop hidden">
+      <div class="modal" style="width:min(720px,100%)">
+        <h2>Audit Log Terminal (SQLite)</h2>
+        <p class="sub">Bukti verifikasi server untuk <code>spl_audit_logs</code> (Bab 4.8 &amp; Lampiran B).</p>
+        <div id="auditBody" style="max-height:280px;overflow-y:auto"></div>
+        <div class="btn-row">
+          <button id="btnAuditClose" class="btn">Tutup</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="footer-hint">
+    Eksplorasi: WASD / Panah · Arahkan senter dengan mouse/gerak · F senter · E interaksi · P debug cahaya
+  </div>
+
+  <script type="module">
+    import init, { GameEngine, lab_problem, lab_check } from './pkg/game_wasm.js';
+    import { SoundFX } from './audio.js';
+
+    const INPUT_UP = 1 << 0;
+    const INPUT_DOWN = 1 << 1;
+    const INPUT_LEFT = 1 << 2;
+    const INPUT_RIGHT = 1 << 3;
+    const INPUT_LIGHT = 1 << 4;
+    const INPUT_HEAVY = 1 << 5;
+    const INPUT_BLOCK = 1 << 6;
+    const INPUT_DASH = 1 << 7;
+
+    const AUDIO_LOG_LINES = [
+      "[Log Riset — Kode Subjek: 06 | Tanggal: 19 Mei]",
+      "\"Percobaan pada Subjek 01 sampai 05 resmi gagal. Jaringan mereka menolak serum regeneratif...\"",
+      "\"Aku terpaksa membuang mereka ke Sub-Level 2 hingga 6 agar tidak mengganggu fasilitas atas.\"",
+      "\"Tapi pemeriksaan 18 Mei membuahkan hasil: Subjek 06 memiliki Genetic Anchor—rantai DNA langka!\"",
+      "\"Tentu saja aku tidak pernah berniat menyembuhkan kakinya. Ekstraksi di Sub-Level 7 akan dimulai...\""
+    ];
+
+    const canvas = document.getElementById('screen');
+    const ctx = canvas.getContext('2d');
+    const sfx = new SoundFX();
+
+    let wasmMem = null;
+    let engine = null;
+    let keys = new Set();
+    let overlayOpen = true;
+    let activeRoom = 0;
+    let lastTime = 0;
+    let lastUiSync = 0;
+    let logTimer = null;
+    let playerScreenX = 160;
+    let playerScreenY = 90;
+
+    const el = id => document.getElementById(id);
+
+    function showToast(msg) {
+      el('toastPill').textContent = msg;
+      el('toastPill').classList.toggle('hidden', !msg);
+    }
+
+    function playAudioLog() {
+      let i = 0;
+      el('subtitleBar').classList.remove('hidden');
+      el('subtitleBar').textContent = AUDIO_LOG_LINES[0];
+      clearInterval(logTimer);
+      logTimer = setInterval(() => {
+        i++;
+        if (i >= AUDIO_LOG_LINES.length) {
+          clearInterval(logTimer);
+          el('subtitleBar').classList.add('hidden');
+        } else {
+          el('subtitleBar').textContent = AUDIO_LOG_LINES[i];
+        }
+      }, 4500);
+    }
+
+    function applyServerState(state) {
+      engine.import_state_json(JSON.stringify(state));
+    }
+
+    async function saveToServer(silent = false) {
+      if (!engine) return;
+      try {
+        const payload = JSON.parse(engine.export_state_json());
+        const res = await fetch('/api/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error('Gagal menyimpan');
+        if (!silent) showToast('Progres tersimpan ke SQLite!');
+      } catch (e) {
+        if (!silent) showToast('Gagal menyimpan ke server.');
+      }
+    }
+
+    function openTerminal(room) {
+      activeRoom = room;
+      const prob = JSON.parse(lab_problem(room));
+      el('termTitle').textContent = `[${prob.topic}] ${prob.title}`;
+      el('termPrompt').textContent = prob.prompt;
+      const wrap = el('termFields');
+      wrap.innerHTML = '';
+      prob.fields.forEach((f, idx) => {
+        const box = document.createElement('div');
+        const lbl = document.createElement('label');
+        lbl.textContent = f.label;
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.dataset.idx = idx;
+        box.append(lbl, inp);
+        wrap.append(box);
+      });
+      el('termStatus').textContent = '';
+      el('termStatus').className = 'status-msg';
+      el('terminalModal').classList.remove('hidden');
+      overlayOpen = true;
+      keys.clear();
+    }
+
+    function closeTerminal() {
+      el('terminalModal').classList.add('hidden');
+      overlayOpen = false;
+    }
+
+    async function submitTerminal() {
+      const inputs = [...el('termFields').querySelectorAll('input')];
+      const answers = inputs.map(i => i.value.trim());
+      const clientCorrect = lab_check(activeRoom, JSON.stringify(answers));
+      const attemptId = `r${activeRoom}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+      el('termStatus').textContent = 'Memverifikasi di server...';
+      try {
+        const res = await fetch('/api/lab', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            room: activeRoom,
+            attempt_id: attemptId,
+            submitted_result: JSON.stringify(answers),
+            is_correct: clientCorrect,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          el('termStatus').textContent = data.error || 'Gagal verifikasi.';
+          el('termStatus').className = 'status-msg status-err';
+          return;
+        }
+        if (data.verified) {
+          engine.mark_puzzle_solved(activeRoom);
+          await saveToServer(true);
+          el('termStatus').textContent = 'Benar! Terminal terverifikasi & tercatat di SQLite.';
+          el('termStatus').className = 'status-msg status-ok';
+          setTimeout(closeTerminal, 900);
+        } else {
+          el('termStatus').textContent = 'Jawaban belum tepat (percobaan tercatat di audit log).';
+          el('termStatus').className = 'status-msg status-err';
+        }
+      } catch (e) {
+        el('termStatus').textContent = 'Koneksi server gagal.';
+        el('termStatus').className = 'status-msg status-err';
+      }
+    }
+
+    function openElevator(snap) {
+      const list = el('liftList');
+      list.innerHTML = '';
+      const names = [
+        'SL-1: Transisi & Penyimpanan',
+        'SL-2: Labirin Eksperimen',
+        'SL-3: Arsip & Ruang Cache',
+        'SL-4: Labirin Mutasi (Subjek 03)',
+        'SL-5: Labirin Karantina (Subjek 04)',
+        'SL-6: Koridor Terdalam (Subjek 05)',
+        'SL-7: Core Chamber',
+      ];
+      names.forEach((name, idx) => {
+        const lvl = idx + 1;
+        const b = document.createElement('button');
+        b.className = 'lift-btn' + (lvl === snap.current_level ? ' current' : '');
+        const unlocked = lvl <= snap.unlocked_level && lvl <= 7;
+        b.disabled = !unlocked;
+        b.textContent = unlocked ? name : `🔒 ${name}`;
+        b.onclick = () => {
+          engine.travel_to_level(lvl);
+          saveToServer(true);
+          el('elevatorModal').classList.add('hidden');
+          overlayOpen = false;
+        };
+        list.append(b);
+      });
+      el('elevatorModal').classList.remove('hidden');
+      overlayOpen = true;
+      keys.clear();
+    }
+
+    async function openAuditLogs() {
+      el('auditBody').innerHTML = '<p class="sub">Memuat...</p>';
+      el('auditModal').classList.remove('hidden');
+      overlayOpen = true;
+      try {
+        const res = await fetch('/api/audit-logs');
+        const rows = await res.json();
+        if (!Array.isArray(rows) || rows.length === 0) {
+          el('auditBody').innerHTML = '<p class="sub">Belum ada percobaan terminal.</p>';
+          return;
+        }
+        const html = [
+          '<table class="audit-table"><thead><tr><th>Kode</th><th>Status</th><th>Jawaban</th><th>Waktu</th></tr></thead><tbody>',
+          ...rows.map(r => `<tr><td>${r.puzzle_code}</td><td style="color:${r.is_correct ? '#6be89c' : '#ef5b67'}">${r.is_correct ? 'BENAR' : 'SALAH'}</td><td>${r.submitted_result}</td><td>${r.created_at}</td></tr>`),
+          '</tbody></table>'
+        ].join('');
+        el('auditBody').innerHTML = html;
+      } catch {
+        el('auditBody').innerHTML = '<p class="status-err">Gagal memuat audit log.</p>';
+      }
+    }
+
+    function readInputMask() {
+      let m = 0;
+      if (keys.has('KeyW') || keys.has('ArrowUp')) m |= INPUT_UP;
+      if (keys.has('KeyS') || keys.has('ArrowDown')) m |= INPUT_DOWN;
+      if (keys.has('KeyA') || keys.has('ArrowLeft')) m |= INPUT_LEFT;
+      if (keys.has('KeyD') || keys.has('ArrowRight')) m |= INPUT_RIGHT;
+      if (keys.has('KeyJ') || keys.has('KeyZ')) m |= INPUT_LIGHT;
+      if (keys.has('KeyK') || keys.has('KeyX')) m |= INPUT_HEAVY;
+      if (keys.has('KeyL') || keys.has('ShiftLeft') || keys.has('ShiftRight')) m |= INPUT_BLOCK;
+      if (keys.has('Space')) m |= INPUT_DASH;
+      return m;
+    }
+
+    function syncHud(snap) {
+      playerScreenX = snap.player_screen_x ?? 160;
+      playerScreenY = snap.player_screen_y ?? 90;
+      el('hpBar').style.width = `${Math.max(0, snap.hp)}%`;
+      el('hpText').textContent = snap.hp;
+      el('batBar').style.width = `${Math.max(0, snap.battery)}%`;
+      el('batText').textContent = `${Math.round(snap.battery)}%`;
+      const solved = snap.puzzles_done.filter(Boolean).length;
+      el('puzzleProgress').textContent = `Terminal: ${solved}/9`;
+      el('spottedText').textContent = `Terlihat: ${snap.spotted_count}`;
+      el('floorTitle').textContent = snap.level_name;
+
+      const isCombat = snap.mode === 1;
+      el('combatHeader').classList.toggle('hidden', !isCombat);
+      el('combatHeader').textContent = isCombat ? `VS ${snap.combat_enemy_name}` : '';
+      el('hotbar').classList.toggle('hidden', isCombat);
+      el('combatHint').classList.toggle('hidden', !isCombat);
+
+      el('slotMelee').classList.toggle('active', snap.active_weapon === 0);
+      el('slotMelee').textContent = snap.has_melee ? '[1] Pipa Besi' : '[1] Tangan';
+      el('slotGun').classList.toggle('active', snap.active_weapon === 1);
+      el('slotGun').textContent = snap.has_handgun ? `[2] Handgun (${snap.ammo})` : '[2] Terkunci';
+      el('slotTorch').classList.toggle('on', snap.torch_on && snap.battery > 0);
+      el('slotTorch').textContent = snap.torch_on ? '[F] Senter ON' : '[F] Senter OFF';
+
+      showToast(snap.toast);
+      el('promptPill').textContent = !isCombat && snap.prompt.label ? snap.prompt.label : '';
+      el('promptPill').classList.toggle('hidden', isCombat || !snap.prompt.label);
+
+      if (snap.mode === 2 && !overlayOpen) {
+        if (snap.current_level === 7) {
+          el('gameOverTitle').textContent = 'Bad Ending — Core Chamber';
+          el('gameOverText').innerHTML =
+            'Kroyte roboh di lantai Core Chamber. Sorotan senternya jatuh berguling ke sudut ruangan, lalu meredup dan mati.<br/><br/>Di dalam kegelapan, langkah sang ilmuwan mendekati ruang isolasi tempat Crest menangis ketakutan—dan eksperimen ekstraksi itu pun terus berlanjut...';
+        } else {
+          el('gameOverTitle').textContent = 'Kroyte Tumbang';
+          el('gameOverText').textContent = 'Sorotan senter jatuh ke lantai laboratorium. Bangkit kembali di ruang lift lantai ini?';
+        }
+        el('gameOverModal').classList.remove('hidden');
+        overlayOpen = true;
+      }
+      if (snap.mode === 3 && !overlayOpen) {
+        el('victoryModal').classList.remove('hidden');
+        overlayOpen = true;
+      }
+    }
+
+    function frame(now) {
+      if (!lastTime) lastTime = now;
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      if (engine && !overlayOpen) {
+        engine.set_input(readInputMask());
+        engine.step(dt);
+
+        const sfxList = JSON.parse(engine.take_sfx_json());
+        for (const name of sfxList) sfx.play(name);
+      }
+
+      if (engine) {
+        const ptr = engine.get_buffer_ptr();
+        const w = engine.get_width();
+        const h = engine.get_height();
+        const view = new Uint8ClampedArray(wasmMem.buffer, ptr, w * h * 4);
+        ctx.putImageData(new ImageData(view, w, h), 0, 0);
+
+        if (now - lastUiSync > 90) {
+          lastUiSync = now;
+          syncHud(JSON.parse(engine.get_ui_snapshot_json()));
+        }
+      }
+      requestAnimationFrame(frame);
+    }
+
+    async function boot() {
+      const wasm = await init();
+      wasmMem = wasm.memory;
+      engine = new GameEngine();
+
+      // Mouse aim untuk senter
+      canvas.addEventListener('mousemove', ev => {
+        if (!engine || overlayOpen) return;
+        const rect = canvas.getBoundingClientRect();
+        const mx = ((ev.clientX - rect.left) / rect.width) * 320;
+        const my = ((ev.clientY - rect.top) / rect.height) * 180;
+        engine.set_aim_dir(mx - playerScreenX, my - playerScreenY);
+      });
+
+      window.addEventListener('keydown', ev => {
+        if (overlayOpen) {
+          if (ev.code === 'Escape') {
+            el('terminalModal').classList.add('hidden');
+            el('elevatorModal').classList.add('hidden');
+            el('auditModal').classList.add('hidden');
+            if (el('loginModal').classList.contains('hidden') && el('gameOverModal').classList.contains('hidden')) {
+              overlayOpen = false;
+            }
+          }
+          return;
+        }
+        sfx.unlock();
+        keys.add(ev.code);
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(ev.code)) {
+          ev.preventDefault();
+        }
+        if (ev.code === 'KeyF') engine.toggle_torch();
+        if (ev.code === 'KeyP') engine.toggle_debug_light();
+        if (ev.code === 'Digit1') engine.select_weapon(0);
+        if (ev.code === 'Digit2') engine.select_weapon(1);
+        if (ev.code === 'Escape') engine.flee_combat();
+        if (ev.code === 'KeyE') {
+          const res = engine.interact();
+          if (res) {
+            const act = JSON.parse(res);
+            if (act.action === 'terminal') openTerminal(act.room);
+            else if (act.action === 'elevator') openElevator(JSON.parse(engine.get_ui_snapshot_json()));
+            else if (act.action === 'audio_log') playAudioLog();
+            else if (act.action === 'victory') {
+              el('victoryModal').classList.remove('hidden');
+              overlayOpen = true;
+            }
+            saveToServer(true);
+          }
+        }
+      });
+
+      window.addEventListener('keyup', ev => keys.delete(ev.code));
+
+      el('btnLogin').onclick = async () => {
+        sfx.unlock();
+        const username = el('username').value.trim();
+        const password = el('password').value;
+        el('loginStatus').textContent = 'Menghubungkan...';
+        try {
+          const res = await fetch('/api/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            el('loginStatus').textContent = data.error || 'Login gagal.';
+            el('loginStatus').className = 'status-msg status-err';
+            return;
+          }
+          applyServerState(data.state);
+          el('loginModal').classList.add('hidden');
+          el('hud').classList.remove('hidden');
+          overlayOpen = false;
+        } catch {
+          el('loginStatus').textContent = 'Server belum aktif.';
+          el('loginStatus').className = 'status-msg status-err';
+        }
+      };
+
+      el('btnTermSubmit').onclick = submitTerminal;
+      el('btnTermClose').onclick = closeTerminal;
+      el('btnLiftClose').onclick = () => { el('elevatorModal').classList.add('hidden'); overlayOpen = false; };
+      el('btnAudit').onclick = openAuditLogs;
+      el('btnAuditClose').onclick = () => { el('auditModal').classList.add('hidden'); overlayOpen = false; };
+      el('btnSave').onclick = () => saveToServer(false);
+      el('btnFlee').onclick = () => engine.flee_combat();
+      el('slotMelee').onclick = () => engine.select_weapon(0);
+      el('slotGun').onclick = () => engine.select_weapon(1);
+      el('slotTorch').onclick = () => engine.toggle_torch();
+      el('btnRetry').onclick = () => {
+        engine.reset_after_defeat();
+        el('gameOverModal').classList.add('hidden');
+        overlayOpen = false;
+      };
+      el('btnVictoryContinue').onclick = () => {
+        engine.reset_after_defeat();
+        el('victoryModal').classList.add('hidden');
+        overlayOpen = false;
+      };
+      el('btnMute').onclick = () => {
+        sfx.muted = !sfx.muted;
+        el('btnMute').textContent = sfx.muted ? 'Audio: OFF' : 'Audio: ON';
+      };
+
+      requestAnimationFrame(frame);
+    }
+
+    boot();
+  </script>
+</body>
+</html>

@@ -1,0 +1,1300 @@
+mod ai;
+mod combat;
+mod gfx;
+mod levels;
+mod linalg;
+pub mod matrix_lab;
+
+use ai::{Enemy, EnemyAlertState};
+use combat::{CombatOutcome, CombatState, WEAPON_HANDGUN, WEAPON_MELEE};
+use levels::{
+    build_levels, LevelDef, PickupKind, MAP_H, MAP_W, TILE_CREST, TILE_DOOR, TILE_ELEVATOR,
+    TILE_SIZE, TILE_TERMINAL, TILE_WALL,
+};
+use linalg::Vec2;
+use matrix_lab::*;
+use serde::{Deserialize, Serialize};
+use wasm_bindgen::prelude::*;
+
+pub const MODE_EXPLORE: u8 = 0;
+pub const MODE_COMBAT: u8 = 1;
+pub const MODE_GAME_OVER: u8 = 2;
+pub const MODE_VICTORY: u8 = 3;
+
+const INPUT_UP: u16 = 1 << 0;
+const INPUT_DOWN: u16 = 1 << 1;
+const INPUT_LEFT: u16 = 1 << 2;
+const INPUT_RIGHT: u16 = 1 << 3;
+const INPUT_LIGHT: u16 = 1 << 4;
+const INPUT_HEAVY: u16 = 1 << 5;
+const INPUT_BLOCK: u16 = 1 << 6;
+const INPUT_DASH: u16 = 1 << 7;
+
+const BATTERY_DRAIN_PER_SEC: f32 = 1.4; // ~70 detik baterai penuh
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SaveSnapshot {
+    pub current_level: u8,
+    pub unlocked_level: u8,
+    pub pos_x: f32,
+    pub pos_y: f32,
+    pub hp: i32,
+    pub battery: f32,
+    pub has_melee: bool,
+    pub has_handgun: bool,
+    pub ammo: i32,
+    pub active_weapon: u8,
+    pub audio_log_sl3: bool,
+    pub spotted_count: u32,
+    pub puzzles_done: [bool; 9], // [T01, T03, T04, T05, T07, T11, T01-B, T03-B, T04-B]
+    pub game_won: bool,
+    pub defeated_enemies: Vec<String>,
+    pub collected_items: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct UiPrompt {
+    kind: &'static str, // "", "elevator", "terminal", "pickup", "enemy"
+    label: String,
+    room: u32,
+    code: String,
+}
+
+#[derive(Serialize)]
+struct UiSnapshot {
+    mode: u8,
+    current_level: u8,
+    level_name: String,
+    unlocked_level: u8,
+    hp: i32,
+    battery: f32,
+    torch_on: bool,
+    has_melee: bool,
+    has_handgun: bool,
+    ammo: i32,
+    mag_ammo: i32,
+    active_weapon: u8,
+    audio_log_sl3: bool,
+    spotted_count: u32,
+    puzzles_done: [bool; 9],
+    prompt: UiPrompt,
+    combat_enemy_name: String,
+    combat_enemy_hp: i32,
+    combat_enemy_max_hp: i32,
+    combat_outcome: u8, // 0 ongoing, 1 victory, 2 defeat, 3 fled
+    toast: String,
+    game_won: bool,
+    player_screen_x: f32,
+    player_screen_y: f32,
+}
+
+#[wasm_bindgen]
+pub struct GameEngine {
+    buffer: Vec<u8>,
+    levels: [LevelDef; 7],
+    current_level: u8,
+    unlocked_level: u8,
+    mode: u8,
+    player_pos: Vec2,
+    player_vel: Vec2,
+    torch_dir: Vec2,
+    torch_on: bool,
+    debug_light: bool,
+    hp: i32,
+    battery: f32,
+    has_melee: bool,
+    has_handgun: bool,
+    ammo: i32,
+    active_weapon: u8,
+    audio_log_sl3: bool,
+    spotted_count: u32,
+    puzzles_done: [bool; 9],
+    game_won: bool,
+    defeated_enemies: Vec<String>,
+    collected_items: Vec<String>,
+    enemies: Vec<Enemy>,
+    combat: Option<CombatState>,
+    combat_outcome_last: u8,
+    invuln_timer: f32,
+    cam_x: f32,
+    cam_y: f32,
+    input_mask: u16,
+    prev_input_mask: u16,
+    tick: u32,
+    toast: String,
+    toast_timer: f32,
+    sfx_queue: Vec<&'static str>,
+}
+
+#[wasm_bindgen]
+impl GameEngine {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        let levels = build_levels();
+        let start_x = (levels[0].spawn_tx * TILE_SIZE) as f32;
+        let start_y = (levels[0].spawn_ty * TILE_SIZE) as f32;
+        let mut engine = Self {
+            buffer: vec![0; gfx::WIDTH * gfx::HEIGHT * 4],
+            levels,
+            current_level: 1,
+            unlocked_level: 1,
+            mode: MODE_EXPLORE,
+            player_pos: Vec2::new(start_x, start_y),
+            player_vel: Vec2::zero(),
+            torch_dir: Vec2::new(1.0, 0.0),
+            torch_on: true,
+            debug_light: false,
+            hp: 100,
+            battery: 100.0,
+            has_melee: false,
+            has_handgun: false,
+            ammo: 0,
+            active_weapon: WEAPON_MELEE,
+            audio_log_sl3: false,
+            spotted_count: 0,
+            puzzles_done: [false; 9],
+            game_won: false,
+            defeated_enemies: Vec::new(),
+            collected_items: Vec::new(),
+            enemies: Vec::new(),
+            combat: None,
+            combat_outcome_last: 0,
+            invuln_timer: 0.0,
+            cam_x: 0.0,
+            cam_y: 0.0,
+            input_mask: 0,
+            prev_input_mask: 0,
+            tick: 0,
+            toast: "Temukan baterai & pipa besi, lalu buka Terminal T01.".to_string(),
+            toast_timer: 4.5,
+            sfx_queue: Vec::new(),
+        };
+        engine.spawn_level_enemies();
+        engine.update_camera();
+        engine.render();
+        engine
+    }
+
+    pub fn get_width(&self) -> usize {
+        gfx::WIDTH
+    }
+
+    pub fn get_height(&self) -> usize {
+        gfx::HEIGHT
+    }
+
+    pub fn get_buffer_ptr(&self) -> *const u8 {
+        self.buffer.as_ptr()
+    }
+
+    pub fn set_input(&mut self, mask: u16) {
+        self.input_mask = mask;
+    }
+
+    pub fn set_aim_dir(&mut self, dx: f32, dy: f32) {
+        let d = Vec2::new(dx, dy).normalize();
+        if d.norm() > 0.1 {
+            self.torch_dir = d;
+        }
+    }
+
+    pub fn toggle_torch(&mut self) {
+        if self.mode == MODE_EXPLORE {
+            self.torch_on = !self.torch_on;
+            self.sfx_queue.push("torch_click");
+        }
+    }
+
+    pub fn toggle_debug_light(&mut self) -> bool {
+        self.debug_light = !self.debug_light;
+        self.debug_light
+    }
+
+    pub fn select_weapon(&mut self, weapon: u8) {
+        if weapon == WEAPON_HANDGUN && !self.has_handgun {
+            self.set_toast("Handgun belum ditemukan (cek ruang cache SL-2).");
+            return;
+        }
+        self.active_weapon = weapon;
+        self.sfx_queue.push("weapon_swap");
+    }
+
+    pub fn mark_puzzle_solved(&mut self, room: u32) {
+        if (1..=9).contains(&room) {
+            self.puzzles_done[(room - 1) as usize] = true;
+            match room {
+                1 => {
+                    self.unlocked_level = self.unlocked_level.max(2);
+                    self.set_toast("Terminal T01 aktif! Lift menuju SL-2 terbuka.");
+                }
+                2 => {
+                    self.set_toast("Kunci T03 berhasil! Pintu cache Handgun di SL-2 terbuka.");
+                }
+                3 => {
+                    self.unlocked_level = self.unlocked_level.max(3);
+                    self.set_toast("Stabilizer SPL (T04) aktif! Lift menuju SL-3 terbuka.");
+                }
+                4 => {
+                    self.set_toast("Bypass listrik T05 aktif! Pintu cache Audio Log terbuka.");
+                }
+                5 => {
+                    self.set_toast("Orientasi motor T07 terkalibrasi.");
+                }
+                6 => {
+                    self.unlocked_level = self.unlocked_level.max(4);
+                    self.set_toast("Arsip T11 terverifikasi! Lift menuju SL-4 terbuka.");
+                }
+                7 => {
+                    self.unlocked_level = self.unlocked_level.max(5);
+                    self.set_toast("Terminal SL-4 aktif! Lift menuju SL-5 terbuka.");
+                }
+                8 => {
+                    self.unlocked_level = self.unlocked_level.max(6);
+                    self.set_toast("Karantina SL-5 terbuka! Lift menuju SL-6 terbuka.");
+                }
+                9 => {
+                    self.unlocked_level = self.unlocked_level.max(7);
+                    self.set_toast("Segel Core Chamber dibuka! Lift menuju SL-7 terbuka.");
+                }
+                _ => {}
+            }
+            self.sfx_queue.push("puzzle_ok");
+        }
+    }
+
+    pub fn travel_to_level(&mut self, target: u8) -> bool {
+        if !(1..=7).contains(&target) || target > self.unlocked_level {
+            self.set_toast("Sub-level ini masih terkunci.");
+            return false;
+        }
+        self.current_level = target;
+        let (spawn_tx, spawn_ty, lvl_name) = {
+            let lvl = &self.levels[(target - 1) as usize];
+            (lvl.spawn_tx, lvl.spawn_ty, lvl.name)
+        };
+        self.player_pos = Vec2::new((spawn_tx * TILE_SIZE) as f32, (spawn_ty * TILE_SIZE) as f32);
+        self.player_vel = Vec2::zero();
+        self.mode = MODE_EXPLORE;
+        self.combat = None;
+        self.spawn_level_enemies();
+        self.update_camera();
+        self.set_toast(&format!("Tiba di {lvl_name}"));
+        self.sfx_queue.push("elevator");
+        true
+    }
+
+    /// Aksi tombol `E`: pickup / terminal / lift.
+    /// Mengembalikan string JSON aksi agar UI membuka overlay jika perlu.
+    pub fn interact(&mut self) -> String {
+        if self.mode != MODE_EXPLORE {
+            return String::new();
+        }
+        let pc = self.player_center();
+        let lvl_idx = (self.current_level - 1) as usize;
+
+        // 1. Cek pickup terdekat
+        let mut picked: Option<(String, PickupKind, i32)> = None;
+        for p in &self.levels[lvl_idx].pickups {
+            if self.collected_items.iter().any(|id| id == p.id) {
+                continue;
+            }
+            let px = (p.tx * TILE_SIZE + 8) as f32;
+            let py = (p.ty * TILE_SIZE + 8) as f32;
+            if pc.sub(Vec2::new(px, py)).norm() <= 20.0 {
+                picked = Some((p.id.to_string(), p.kind, p.amount));
+                break;
+            }
+        }
+        if let Some((id, kind, amount)) = picked {
+            self.collected_items.push(id);
+            match kind {
+                PickupKind::Battery => {
+                    self.battery = (self.battery + amount as f32).min(100.0);
+                    self.set_toast(&format!("Baterai +{}% diambil.", amount));
+                    self.sfx_queue.push("pickup");
+                }
+                PickupKind::MeleePipe => {
+                    self.has_melee = true;
+                    self.active_weapon = WEAPON_MELEE;
+                    self.set_toast("Mendapat Pipa Besi (Melee)! Tekan J/K saat combat.");
+                    self.sfx_queue.push("pickup");
+                }
+                PickupKind::Handgun => {
+                    self.has_handgun = true;
+                    self.ammo += 6;
+                    self.active_weapon = WEAPON_HANDGUN;
+                    self.set_toast("Mendapat Handgun (+6 ammo)! Tekan 2 untuk memilih.");
+                    self.sfx_queue.push("pickup");
+                }
+                PickupKind::Ammo => {
+                    self.ammo += amount;
+                    self.set_toast(&format!("Ammo +{} diambil.", amount));
+                    self.sfx_queue.push("pickup");
+                }
+                PickupKind::AudioLogSl3 => {
+                    self.audio_log_sl3 = true;
+                    self.set_toast("Memutar Audio Log: Subjek 06 (19 Mei)...");
+                    self.sfx_queue.push("audio_log");
+                    return r#"{"action":"audio_log"}"#.to_string();
+                }
+                PickupKind::Medkit => {
+                    self.hp = (self.hp + amount).min(100);
+                    self.set_toast(&format!("Medkit +{} HP digunakan.", amount));
+                    self.sfx_queue.push("pickup");
+                }
+            }
+            return r#"{"action":"pickup"}"#.to_string();
+        }
+
+        // 1b. Cek interaksi Crest di SL-7 Core Chamber
+        let cur_tx = (pc.x.floor() as i32 / TILE_SIZE as i32).clamp(0, MAP_W as i32 - 1) as usize;
+        let cur_ty = (pc.y.floor() as i32 / TILE_SIZE as i32).clamp(0, MAP_H as i32 - 1) as usize;
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let nx = (cur_tx as i32 + dx).clamp(0, MAP_W as i32 - 1) as usize;
+                let ny = (cur_ty as i32 + dy).clamp(0, MAP_H as i32 - 1) as usize;
+                if self.levels[lvl_idx].tiles[ny][nx] == TILE_CREST {
+                    if self.defeated_enemies.iter().any(|id| id == "sl7_scientist") {
+                        self.game_won = true;
+                        self.mode = MODE_VICTORY;
+                        self.sfx_queue.push("victory");
+                        return r#"{"action":"victory"}"#.to_string();
+                    } else {
+                        self.set_toast("Ilmuwan Gila masih menjaga Core Chamber!");
+                        return String::new();
+                    }
+                }
+            }
+        }
+
+        // 2. Cek terminal terdekat
+        for tm in &self.levels[lvl_idx].terminals {
+            let tx = (tm.tx * TILE_SIZE + 8) as f32;
+            let ty = (tm.ty * TILE_SIZE + 8) as f32;
+            if pc.sub(Vec2::new(tx, ty)).norm() <= 24.0 {
+                return format!(r#"{{"action":"terminal","room":{},"code":"{}"}}"#, tm.room, tm.code);
+            }
+        }
+
+        // 3. Cek elevator terdekat
+        let cur_tx = (pc.x.floor() as i32 / TILE_SIZE as i32).clamp(0, MAP_W as i32 - 1) as usize;
+        let cur_ty = (pc.y.floor() as i32 / TILE_SIZE as i32).clamp(0, MAP_H as i32 - 1) as usize;
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let nx = (cur_tx as i32 + dx).clamp(0, MAP_W as i32 - 1) as usize;
+                let ny = (cur_ty as i32 + dy).clamp(0, MAP_H as i32 - 1) as usize;
+                if self.levels[lvl_idx].tiles[ny][nx] == TILE_ELEVATOR {
+                    return r#"{"action":"elevator"}"#.to_string();
+                }
+            }
+        }
+
+        // 4. Cek musuh dekat untuk engage combat manual
+        if let Some(idx) = self.find_enemy_in_range(26.0) {
+            self.start_combat(idx);
+            return r#"{"action":"combat"}"#.to_string();
+        }
+
+        String::new()
+    }
+
+    pub fn flee_combat(&mut self) {
+        if self.mode == MODE_COMBAT {
+            if self.combat.as_ref().is_some_and(|c| c.enemy_kind == 6) {
+                self.set_toast("Tidak bisa kabur dari Ilmuwan Gila di Core Chamber!");
+                return;
+            }
+            if let Some(c) = self.combat.take() {
+                self.hp = (c.player_hp - 8).max(1);
+                self.ammo += c.mag_ammo;
+            }
+            self.mode = MODE_EXPLORE;
+            self.combat_outcome_last = 3;
+            self.invuln_timer = 2.4;
+            self.set_toast("Berhasil kabur! (-8 HP)");
+            self.sfx_queue.push("dash");
+        }
+    }
+
+    pub fn reset_after_defeat(&mut self) {
+        let lvl = &self.levels[(self.current_level - 1) as usize];
+        self.player_pos = Vec2::new((lvl.spawn_tx * TILE_SIZE) as f32, (lvl.spawn_ty * TILE_SIZE) as f32);
+        self.hp = 100;
+        self.battery = self.battery.max(50.0);
+        self.mode = MODE_EXPLORE;
+        self.combat = None;
+        self.combat_outcome_last = 0;
+        self.invuln_timer = 2.0;
+        self.spawn_level_enemies();
+        self.update_camera();
+        self.set_toast("Bangkit kembali di ruang lift.");
+    }
+
+    pub fn step(&mut self, dt_sec: f32) {
+        let dt = dt_sec.clamp(0.001, 0.05);
+        self.tick = self.tick.wrapping_add(1);
+        if self.toast_timer > 0.0 {
+            self.toast_timer -= dt;
+            if self.toast_timer <= 0.0 {
+                self.toast.clear();
+            }
+        }
+        if self.invuln_timer > 0.0 {
+            self.invuln_timer -= dt;
+        }
+
+        let pressed = self.input_mask & !self.prev_input_mask;
+
+        match self.mode {
+            MODE_EXPLORE => {
+                self.update_explore(dt, pressed);
+            }
+            MODE_COMBAT => {
+                self.update_combat(dt, pressed);
+            }
+            _ => {}
+        }
+
+        self.prev_input_mask = self.input_mask;
+        self.render();
+    }
+
+    pub fn take_sfx_json(&mut self) -> String {
+        let s = serde_json::to_string(&self.sfx_queue).unwrap_or_else(|_| "[]".to_string());
+        self.sfx_queue.clear();
+        s
+    }
+
+    pub fn get_ui_snapshot_json(&self) -> String {
+        let lvl = &self.levels[(self.current_level - 1) as usize];
+        let (ce_name, ce_hp, ce_max) = match &self.combat {
+            Some(c) => (c.enemy_name.to_string(), c.enemy_hp, c.enemy_max_hp),
+            None => (String::new(), 0, 1),
+        };
+        let mag_ammo = self.combat.as_ref().map_or(0, |c| c.mag_ammo);
+        let snap = UiSnapshot {
+            mode: self.mode,
+            current_level: self.current_level,
+            level_name: lvl.name.to_string(),
+            unlocked_level: self.unlocked_level,
+            hp: self.hp,
+            battery: self.battery,
+            torch_on: self.torch_on,
+            has_melee: self.has_melee,
+            has_handgun: self.has_handgun,
+            ammo: self.ammo,
+            mag_ammo,
+            active_weapon: self.active_weapon,
+            audio_log_sl3: self.audio_log_sl3,
+            spotted_count: self.spotted_count,
+            puzzles_done: self.puzzles_done,
+            prompt: self.compute_prompt(),
+            combat_enemy_name: ce_name,
+            combat_enemy_hp: ce_hp,
+            combat_enemy_max_hp: ce_max,
+            combat_outcome: self.combat_outcome_last,
+            toast: self.toast.clone(),
+            game_won: self.game_won,
+            player_screen_x: self.player_pos.x + 8.0 - self.cam_x,
+            player_screen_y: self.player_pos.y + 8.0 - self.cam_y,
+        };
+        serde_json::to_string(&snap).expect("serializable ui snapshot")
+    }
+
+    pub fn export_state_json(&self) -> String {
+        let snap = SaveSnapshot {
+            current_level: self.current_level,
+            unlocked_level: self.unlocked_level,
+            pos_x: self.player_pos.x,
+            pos_y: self.player_pos.y,
+            hp: self.hp,
+            battery: self.battery,
+            has_melee: self.has_melee,
+            has_handgun: self.has_handgun,
+            ammo: self.ammo,
+            active_weapon: self.active_weapon,
+            audio_log_sl3: self.audio_log_sl3,
+            spotted_count: self.spotted_count,
+            puzzles_done: self.puzzles_done,
+            game_won: self.game_won,
+            defeated_enemies: self.defeated_enemies.clone(),
+            collected_items: self.collected_items.clone(),
+        };
+        serde_json::to_string(&snap).expect("serializable save")
+    }
+
+    pub fn import_state_json(&mut self, json: &str) -> bool {
+        let Ok(s) = serde_json::from_str::<SaveSnapshot>(json) else {
+            return false;
+        };
+        self.current_level = s.current_level.clamp(1, 7);
+        self.unlocked_level = s.unlocked_level.clamp(1, 7);
+        self.player_pos = Vec2::new(s.pos_x, s.pos_y);
+        self.hp = s.hp.clamp(1, 100);
+        self.battery = s.battery.clamp(0.0, 100.0);
+        self.has_melee = s.has_melee;
+        self.has_handgun = s.has_handgun;
+        self.ammo = s.ammo.max(0);
+        self.active_weapon = if s.active_weapon == WEAPON_HANDGUN && s.has_handgun {
+            WEAPON_HANDGUN
+        } else {
+            WEAPON_MELEE
+        };
+        self.audio_log_sl3 = s.audio_log_sl3;
+        self.spotted_count = s.spotted_count;
+        self.puzzles_done = s.puzzles_done;
+        self.game_won = s.game_won;
+        self.defeated_enemies = s.defeated_enemies;
+        self.collected_items = s.collected_items;
+        self.mode = MODE_EXPLORE;
+        self.combat = None;
+        self.spawn_level_enemies();
+        self.update_camera();
+        self.render();
+        true
+    }
+}
+
+impl Default for GameEngine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl GameEngine {
+    fn set_toast(&mut self, msg: &str) {
+        self.toast = msg.to_string();
+        self.toast_timer = 3.8;
+    }
+
+    fn player_center(&self) -> Vec2 {
+        Vec2::new(self.player_pos.x + 8.0, self.player_pos.y + 8.0)
+    }
+
+    fn spawn_level_enemies(&mut self) {
+        let lvl = &self.levels[(self.current_level - 1) as usize];
+        self.enemies = lvl
+            .enemies
+            .iter()
+            .map(|sp| {
+                let defeated = self.defeated_enemies.iter().any(|id| id == sp.id);
+                Enemy::from_spawn(sp, defeated)
+            })
+            .collect();
+    }
+
+    fn is_solid_tile_idx(&self, tx: usize, ty: usize) -> bool {
+        let lvl = &self.levels[(self.current_level - 1) as usize];
+        if tx >= MAP_W || ty >= MAP_H {
+            return true;
+        }
+        match lvl.tiles[ty][tx] {
+            TILE_WALL | TILE_TERMINAL => true,
+            TILE_DOOR => lvl
+                .doors
+                .iter()
+                .find(|d| d.tx == tx && d.ty == ty)
+                .is_some_and(|d| !self.puzzles_done[(d.required_puzzle_room - 1) as usize]),
+            _ => false,
+        }
+    }
+
+    fn is_solid_px(&self, px: f32, py: f32) -> bool {
+        let tx = (px.floor() as i32).div_euclid(TILE_SIZE as i32);
+        let ty = (py.floor() as i32).div_euclid(TILE_SIZE as i32);
+        if tx < 0 || ty < 0 || tx >= MAP_W as i32 || ty >= MAP_H as i32 {
+            return true;
+        }
+        self.is_solid_tile_idx(tx as usize, ty as usize)
+    }
+
+    fn hits_wall(&self, x: f32, y: f32) -> bool {
+        let (min_x, max_x, min_y, max_y) = (x + 2.5, x + 13.5, y + 2.5, y + 13.5);
+        self.is_solid_px(min_x, min_y)
+            || self.is_solid_px(max_x, min_y)
+            || self.is_solid_px(min_x, max_y)
+            || self.is_solid_px(max_x, max_y)
+    }
+
+    fn line_clear(&self, a: Vec2, b: Vec2) -> bool {
+        let d = b.sub(a);
+        let steps = (d.norm() / 4.0).ceil().max(1.0) as i32;
+        for i in 1..steps {
+            let t = i as f32 / steps as f32;
+            let p = a.add(d.scale(t));
+            if self.is_solid_px(p.x, p.y) {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn update_camera(&mut self) {
+        let world_w = (MAP_W * TILE_SIZE) as f32;
+        let world_h = (MAP_H * TILE_SIZE) as f32;
+        let target_x = self.player_pos.x + 8.0 - gfx::WIDTH as f32 * 0.5;
+        let target_y = self.player_pos.y + 8.0 - gfx::HEIGHT as f32 * 0.5;
+        self.cam_x = target_x.clamp(0.0, (world_w - gfx::WIDTH as f32).max(0.0));
+        self.cam_y = target_y.clamp(0.0, (world_h - gfx::HEIGHT as f32).max(0.0));
+    }
+
+    fn find_enemy_in_range(&self, max_dist: f32) -> Option<usize> {
+        let pc = self.player_center();
+        self.enemies
+            .iter()
+            .enumerate()
+            .find(|(_, e)| !e.defeated && e.center().sub(pc).norm() <= max_dist)
+            .map(|(i, _)| i)
+    }
+
+    fn start_combat(&mut self, enemy_idx: usize) {
+        let e = &self.enemies[enemy_idx];
+        let bonus = self.puzzles_done.iter().filter(|&&d| d).count() as f64 * 0.06;
+        self.combat = Some(CombatState::start(
+            e.id, e.name, e.kind, e.hp, self.hp, self.ammo, bonus,
+        ));
+        if let Some(c) = &self.combat {
+            self.ammo = (self.ammo - c.mag_ammo).max(0);
+        }
+        self.mode = MODE_COMBAT;
+        self.combat_outcome_last = 0;
+        self.sfx_queue.push("combat_start");
+    }
+
+    fn update_explore(&mut self, dt: f32, pressed: u16) {
+        // Kuras baterai saat senter menyala
+        if self.torch_on && self.battery > 0.0 {
+            self.battery = (self.battery - BATTERY_DRAIN_PER_SEC * dt).max(0.0);
+            if self.battery <= 0.0 {
+                self.set_toast("Baterai senter habis! Radius darurat aktif.");
+            }
+        }
+
+        let mut input = Vec2::zero();
+        if self.input_mask & INPUT_UP != 0 {
+            input.y -= 1.0;
+        }
+        if self.input_mask & INPUT_DOWN != 0 {
+            input.y += 1.0;
+        }
+        if self.input_mask & INPUT_LEFT != 0 {
+            input.x -= 1.0;
+        }
+        if self.input_mask & INPUT_RIGHT != 0 {
+            input.x += 1.0;
+        }
+
+        let speed = 78.0 * dt;
+        self.player_vel = input.normalize().scale(speed);
+        let mut next = self.player_pos.add(self.player_vel);
+        if self.hits_wall(next.x, self.player_pos.y) {
+            self.player_vel = self.player_vel.slide_along_wall(Vec2::new(1.0, 0.0));
+            next.x = self.player_pos.x;
+        }
+        if self.hits_wall(next.x, next.y) {
+            self.player_vel = self.player_vel.slide_along_wall(Vec2::new(0.0, 1.0));
+            next.y = self.player_pos.y;
+        }
+        self.player_pos = next;
+
+        if input.norm() > 0.1 {
+            self.torch_dir = input.normalize();
+        }
+
+        // Update AI musuh
+        let pc = self.player_center();
+        let torch_bright = self.torch_on && self.battery > 0.0;
+        let lvl = &self.levels[(self.current_level - 1) as usize];
+        let puzzles_done = self.puzzles_done;
+
+        let is_solid = |px: f32, py: f32| -> bool {
+            let tx = (px.floor() as i32).div_euclid(TILE_SIZE as i32);
+            let ty = (py.floor() as i32).div_euclid(TILE_SIZE as i32);
+            if tx < 0 || ty < 0 || tx >= MAP_W as i32 || ty >= MAP_H as i32 {
+                return true;
+            }
+            let (ux, uy) = (tx as usize, ty as usize);
+            match lvl.tiles[uy][ux] {
+                TILE_WALL | TILE_TERMINAL => true,
+                TILE_DOOR => lvl
+                    .doors
+                    .iter()
+                    .find(|d| d.tx == ux && d.ty == uy)
+                    .is_some_and(|d| !puzzles_done[(d.required_puzzle_room - 1) as usize]),
+                _ => false,
+            }
+        };
+        let line_clear = |a: Vec2, b: Vec2| -> bool {
+            let d = b.sub(a);
+            let steps = (d.norm() / 4.0).ceil().max(1.0) as i32;
+            for i in 1..steps {
+                let p = a.add(d.scale(i as f32 / steps as f32));
+                if is_solid(p.x, p.y) {
+                    return false;
+                }
+            }
+            true
+        };
+        let hits_wall = |x: f32, y: f32| -> bool {
+            is_solid(x + 2.5, y + 2.5)
+                || is_solid(x + 13.5, y + 2.5)
+                || is_solid(x + 2.5, y + 13.5)
+                || is_solid(x + 13.5, y + 13.5)
+        };
+
+        let mut engage_idx = None;
+        for (idx, e) in self.enemies.iter_mut().enumerate() {
+            let prev = e.alert_state;
+            let (beep, combat_trig) = e.update(pc, torch_bright, dt, line_clear, hits_wall);
+            if beep {
+                if e.alert_state == EnemyAlertState::Chase {
+                    self.spotted_count += 1;
+                    self.sfx_queue.push("alert_chase");
+                } else {
+                    self.sfx_queue.push("alert_warn");
+                }
+            } else if prev == EnemyAlertState::Warning && e.alert_state == EnemyAlertState::Patrol {
+                // calm down
+            }
+            if combat_trig && self.invuln_timer <= 0.0 && engage_idx.is_none() {
+                engage_idx = Some(idx);
+            }
+        }
+
+        if pressed & INPUT_LIGHT != 0 {
+            if let Some(idx) = self.find_enemy_in_range(28.0) {
+                engage_idx = Some(idx);
+            }
+        }
+        if let Some(idx) = engage_idx {
+            self.start_combat(idx);
+        }
+
+        self.update_camera();
+    }
+
+    fn update_combat(&mut self, dt: f32, pressed: u16) {
+        let move_dir = (if self.input_mask & INPUT_RIGHT != 0 { 1.0 } else { 0.0 })
+            - (if self.input_mask & INPUT_LEFT != 0 { 1.0 } else { 0.0 });
+        let light = pressed & INPUT_LIGHT != 0;
+        let heavy = pressed & INPUT_HEAVY != 0;
+        let block = self.input_mask & INPUT_BLOCK != 0;
+        let dash = pressed & INPUT_DASH != 0;
+
+        let Some(mut combat) = self.combat.take() else {
+            self.mode = MODE_EXPLORE;
+            return;
+        };
+        let outcome = combat.update(
+            dt,
+            move_dir,
+            light,
+            heavy,
+            block,
+            dash,
+            self.active_weapon,
+            self.has_melee,
+            &mut self.ammo,
+            &mut self.sfx_queue,
+        );
+        self.hp = combat.player_hp;
+
+        match outcome {
+            CombatOutcome::Ongoing => {
+                self.combat = Some(combat);
+            }
+            CombatOutcome::Victory => {
+                self.ammo += combat.mag_ammo;
+                self.defeated_enemies.push(combat.enemy_id.to_string());
+                if let Some(e) = self.enemies.iter_mut().find(|e| e.id == combat.enemy_id) {
+                    e.defeated = true;
+                    e.hp = 0;
+                }
+                self.mode = MODE_EXPLORE;
+                self.combat_outcome_last = 1;
+                if combat.enemy_kind == 6 {
+                    self.set_toast("Ilmuwan Gila tumbang! Dekati Crest dan tekan [E] untuk membebaskannya.");
+                } else {
+                    self.set_toast(&format!("{} dikalahkan!", combat.enemy_name));
+                }
+            }
+            CombatOutcome::Defeat => {
+                self.ammo += combat.mag_ammo;
+                self.mode = MODE_GAME_OVER;
+                self.combat_outcome_last = 2;
+                self.set_toast("Kroyte tumbang...");
+            }
+            CombatOutcome::Fled => {
+                self.ammo += combat.mag_ammo;
+                self.mode = MODE_EXPLORE;
+                self.combat_outcome_last = 3;
+            }
+        }
+    }
+
+    fn compute_prompt(&self) -> UiPrompt {
+        let lvl = &self.levels[(self.current_level - 1) as usize];
+        let pc = self.player_center();
+
+        for p in &lvl.pickups {
+            if self.collected_items.iter().any(|id| id == p.id) {
+                continue;
+            }
+            let dist = pc.sub(Vec2::new((p.tx * TILE_SIZE + 8) as f32, (p.ty * TILE_SIZE + 8) as f32)).norm();
+            if dist <= 20.0 {
+                let lbl = match p.kind {
+                    PickupKind::Battery => "[E] Ambil Baterai",
+                    PickupKind::MeleePipe => "[E] Ambil Pipa Besi",
+                    PickupKind::Handgun => "[E] Ambil Handgun",
+                    PickupKind::Ammo => "[E] Ambil Ammo",
+                    PickupKind::AudioLogSl3 => "[E] Putar Audio Log",
+                    PickupKind::Medkit => "[E] Ambil Medkit (+HP)",
+                };
+                return UiPrompt {
+                    kind: "pickup",
+                    label: lbl.to_string(),
+                    room: 0,
+                    code: String::new(),
+                };
+            }
+        }
+
+        for tm in &lvl.terminals {
+            let dist = pc.sub(Vec2::new((tm.tx * TILE_SIZE + 8) as f32, (tm.ty * TILE_SIZE + 8) as f32)).norm();
+            if dist <= 24.0 {
+                let done = self.puzzles_done[(tm.room - 1) as usize];
+                return UiPrompt {
+                    kind: "terminal",
+                    label: if done {
+                        format!("[E] Terminal {} (Selesai)", tm.code)
+                    } else {
+                        format!("[E] Akses Terminal {}", tm.code)
+                    },
+                    room: tm.room,
+                    code: tm.code.to_string(),
+                };
+            }
+        }
+
+        let cur_tx = (pc.x.floor() as i32 / TILE_SIZE as i32).clamp(0, MAP_W as i32 - 1) as usize;
+        let cur_ty = (pc.y.floor() as i32 / TILE_SIZE as i32).clamp(0, MAP_H as i32 - 1) as usize;
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let nx = (cur_tx as i32 + dx).clamp(0, MAP_W as i32 - 1) as usize;
+                let ny = (cur_ty as i32 + dy).clamp(0, MAP_H as i32 - 1) as usize;
+                if lvl.tiles[ny][nx] == TILE_ELEVATOR {
+                    return UiPrompt {
+                        kind: "elevator",
+                        label: "[E] Gunakan Lift".to_string(),
+                        room: 0,
+                        code: String::new(),
+                    };
+                }
+                if lvl.tiles[ny][nx] == TILE_CREST {
+                    return UiPrompt {
+                        kind: "crest",
+                        label: "[E] Bebaskan Crest".to_string(),
+                        room: 0,
+                        code: String::new(),
+                    };
+                }
+            }
+        }
+
+        if let Some(idx) = self.find_enemy_in_range(26.0) {
+            return UiPrompt {
+                kind: "enemy",
+                label: format!("[J] Lawan {}", self.enemies[idx].name),
+                room: 0,
+                code: String::new(),
+            };
+        }
+
+        UiPrompt {
+            kind: "",
+            label: String::new(),
+            room: 0,
+            code: String::new(),
+        }
+    }
+
+    fn render(&mut self) {
+        let lvl = &self.levels[(self.current_level - 1) as usize];
+        let puzzles_done = self.puzzles_done;
+        let is_solid_tile = |tx: usize, ty: usize| -> bool {
+            if tx >= MAP_W || ty >= MAP_H {
+                return true;
+            }
+            match lvl.tiles[ty][tx] {
+                TILE_WALL | TILE_TERMINAL => true,
+                TILE_DOOR => lvl
+                    .doors
+                    .iter()
+                    .find(|d| d.tx == tx && d.ty == ty)
+                    .is_some_and(|d| !puzzles_done[(d.required_puzzle_room - 1) as usize]),
+                _ => false,
+            }
+        };
+
+        if self.mode == MODE_COMBAT {
+            if let Some(c) = &self.combat {
+                gfx::render_combat(
+                    &mut self.buffer,
+                    c,
+                    lvl,
+                    self.active_weapon,
+                    self.has_melee,
+                    self.ammo,
+                    self.tick,
+                );
+                return;
+            }
+        }
+
+        gfx::render_explore(
+            &mut self.buffer,
+            lvl,
+            self.cam_x,
+            self.cam_y,
+            self.player_pos,
+            self.torch_dir,
+            self.torch_on,
+            self.battery,
+            self.debug_light,
+            self.tick,
+            self.player_vel.norm() > 0.05,
+            self.puzzles_done,
+            &self.collected_items,
+            &self.enemies,
+            &is_solid_tile,
+        );
+    }
+}
+
+// ======================================================
+// 6 TOPIK ALJABAR LINEAR (T01, T03, T04, T05, T07, T11)
+// Diverifikasi baik di WASM maupun di sisi Server!
+// ======================================================
+#[derive(Serialize)]
+struct Field {
+    label: String,
+}
+
+#[derive(Serialize)]
+struct Problem {
+    topic: &'static str,
+    title: &'static str,
+    prompt: &'static str,
+    fields: Vec<Field>,
+}
+
+fn problem(room: u32) -> Problem {
+    let (topic, title, prompt, labels, shape) = match room {
+        // Room 1 -> T01 (SL-1: Buka lift ke SL-2)
+        1 => (
+            "T01",
+            "Kalibrasi Matriks Kartu Akses (SL-1)",
+            "Diberikan A = [[2, 1, 0], [1, 3, -1]] dan v = [2, -1, 3]^T. Hitung hasil kali A·v dan seluruh entri transpos A^T.",
+            &["(A·v)[1]", "(A·v)[2]"][..],
+            Some(("Aᵀ", 3, 2)),
+        ),
+        // Room 2 -> T03 (SL-2: Buka cache Handgun)
+        2 => (
+            "T03",
+            "Dekripsi Kunci Cache Handgun (SL-2)",
+            "A = [[0,2,0],[1,3,0],[0,1,1]]. Hitung determinan A dan entri invers A⁻¹ dengan eliminasi Gauss-Jordan (gunakan titik desimal).",
+            &["det(A)"][..],
+            Some(("A⁻¹", 3, 3)),
+        ),
+        // Room 3 -> T04 (SL-2: Buka lift ke SL-3)
+        3 => (
+            "T04",
+            "Stabilizer SPL Non-Homogen (SL-2)",
+            "I: x + 2y = 0, 2x − y = 5. II: x + 2y = 3, 2x + 4y = 6. III: x + 2y = 3, 2x + 4y = 7. Tulis jenis tiap SPL ('unik' / 'tak hingga' / 'tidak konsisten') dan solusi I.",
+            &["Jenis I", "x (I)", "y (I)", "Jenis II", "Jenis III"][..],
+            None,
+        ),
+        // Room 4 -> T05 (SL-3: Buka cache Audio Log)
+        4 => (
+            "T05",
+            "Bypass Listrik SPL Homogen (SL-3)",
+            "Sistem homogen B·x = 0 dengan B = [[1, 2, -1], [2, 4, -2]]. Masukkan satu vektor solusi bukan nol [x, y, z] sehingga B·x = 0.",
+            &["x", "y", "z"][..],
+            None,
+        ),
+        // Room 5 -> T07 (SL-3: Orientasi motor lift)
+        5 => (
+            "T07",
+            "Orientasi Vektor Motor Lift (SL-3)",
+            "Torsi motor lift mengikuti a × b, dengan a = (2, -1, 3) dan b = (1, 4, -2). Masukkan ketiga komponen [x, y, z] sesuai kaidah tangan kanan.",
+            &["x", "y", "z"][..],
+            None,
+        ),
+        // Room 6 -> T11 (SL-3: Validasi arsip & buka SL-4)
+        6 => (
+            "T11",
+            "Verifikasi Rank & Nulitas Arsip (SL-3)",
+            "A = [[1, 2, -1], [2, 4, -2]]. Hitung rank, nulitas, dan semua entri transpos Aᵀ.",
+            &["Rank", "Nulitas"][..],
+            Some(("Aᵀ", 3, 2)),
+        ),
+        // Room 7 -> T01-B (SL-4: Buka lift ke SL-5)
+        7 => (
+            "T01",
+            "Kalibrasi Kunci Lift SL-4",
+            "Diberikan A = [[1, 2], [3, -1]] dan v = [4, -2]^T. Hitung hasil kali A·v dan transpos A^T.",
+            &["(A·v)[1]", "(A·v)[2]"][..],
+            Some(("Aᵀ", 2, 2)),
+        ),
+        // Room 8 -> T03-B (SL-5: Buka lift ke SL-6)
+        8 => (
+            "T03",
+            "Dekripsi Karantina SL-5",
+            "A = [[1, 0, 2], [0, 1, 0], [0, 0, 2]]. Hitung det(A) dan seluruh entri invers A⁻¹ (gunakan titik desimal).",
+            &["det(A)"][..],
+            Some(("A⁻¹", 3, 3)),
+        ),
+        // Room 9 -> T04-B (SL-6: Buka segel Core Chamber SL-7)
+        9 => (
+            "T04",
+            "Override Segel Core Chamber (SL-6)",
+            "I: x + y = 5, x − y = 1. II: 2x − y = 4, 4x − 2y = 8. III: x + y = 2, x + y = 5. Tulis jenis tiap SPL dan solusi I.",
+            &["Jenis I", "x (I)", "y (I)", "Jenis II", "Jenis III"][..],
+            None,
+        ),
+        _ => ("", "Tidak dikenal", "Terminal tidak dikenal.", &[][..], None),
+    };
+    let mut fields: Vec<_> = labels
+        .iter()
+        .map(|s| Field {
+            label: s.to_string(),
+        })
+        .collect();
+    if let Some((name, rows, cols)) = shape {
+        for i in 1..=rows {
+            for j in 1..=cols {
+                fields.push(Field {
+                    label: format!("{name} [{i},{j}]"),
+                });
+            }
+        }
+    }
+    Problem {
+        topic,
+        title,
+        prompt,
+        fields,
+    }
+}
+
+#[wasm_bindgen]
+pub fn lab_problem(room: u32) -> String {
+    serde_json::to_string(&problem(room)).expect("serializable problem")
+}
+
+fn numbers(fields: &[String]) -> Option<Vec<f64>> {
+    fields
+        .iter()
+        .map(|s| s.trim().parse::<f64>().ok().filter(|x| x.is_finite()))
+        .collect()
+}
+
+fn near(x: f64, y: f64) -> bool {
+    (x - y).abs() <= EPS
+}
+
+fn matches_values(fields: &[String], expected: &[f64]) -> bool {
+    fields.len() == expected.len()
+        && numbers(fields).is_some_and(|v| v.iter().zip(expected).all(|(&x, &y)| near(x, y)))
+}
+
+fn kind(solution: &NonHomogenSolution) -> &'static str {
+    match solution {
+        NonHomogenSolution::Unique(_) => "unik",
+        NonHomogenSolution::Infinite => "tak hingga",
+        NonHomogenSolution::Inconsistent => "tidak konsisten",
+    }
+}
+
+fn kernel_vector(a: &Matrix, v: &[f64]) -> bool {
+    if v.len() != a.cols || !v.iter().all(|x| x.is_finite()) {
+        return false;
+    }
+    let scale = v.iter().map(|x| x.abs()).fold(0.0, f64::max);
+    scale > 0.0
+        && (0..a.rows).all(|i| near((0..a.cols).map(|j| a.get(i, j) * (v[j] / scale)).sum(), 0.0))
+}
+
+#[wasm_bindgen]
+pub fn lab_check(room: u32, answers_json: &str) -> bool {
+    let Ok(fields) = serde_json::from_str::<Vec<String>>(answers_json) else {
+        return false;
+    };
+    if fields.len() != problem(room).fields.len() {
+        return false;
+    }
+    match room {
+        1 => {
+            // T01: A * v and A^T
+            let a = Matrix::new(2, 3, vec![2., 1., 0., 1., 3., -1.]);
+            let v = Matrix::new(3, 1, vec![2., -1., 3.]);
+            let Some(prod) = a.multiply(&v) else { return false; };
+            let t = a.transpose();
+            matches_values(&fields[..2], &prod.data) && matches_values(&fields[2..], &t.data)
+        }
+        2 => {
+            // T03: det + inverse Gauss-Jordan
+            let a = Matrix::new(3, 3, vec![0., 2., 0., 1., 3., 0., 0., 1., 1.]);
+            let (Some(det), Some(inv)) = (a.det_obe(), a.inverse_gauss_jordan()) else {
+                return false;
+            };
+            matches_values(&fields[..1], &[det]) && matches_values(&fields[1..], &inv.data)
+        }
+        3 => {
+            // T04: SPL non-homogen 3 tipe
+            let a = Matrix::new(2, 2, vec![1., 2., 2., -1.]);
+            let b = Matrix::new(2, 2, vec![1., 2., 2., 4.]);
+            let first = solve_spl_non_homogen(&a, &[0., 5.]);
+            let second = solve_spl_non_homogen(&b, &[3., 6.]);
+            let third = solve_spl_non_homogen(&b, &[3., 7.]);
+            for (i, s) in [(0, &first), (3, &second), (4, &third)] {
+                if !fields[i].trim().eq_ignore_ascii_case(kind(s)) {
+                    return false;
+                }
+            }
+            let NonHomogenSolution::Unique(x) = first else {
+                return false;
+            };
+            matches_values(&fields[1..3], &x)
+        }
+        4 => {
+            // T05: SPL homogen
+            let b = Matrix::new(2, 3, vec![1., 2., -1., 2., 4., -2.]);
+            let HomogenSolution::NonTrivial(w) = solve_spl_homogen(&b) else {
+                return false;
+            };
+            kernel_vector(&b, &w)
+                && numbers(&fields).is_some_and(|v| kernel_vector(&b, &v))
+        }
+        5 => {
+            // T07: Cross product 3D
+            let cross = cross_product_3d([2., -1., 3.], [1., 4., -2.]);
+            cross.iter().any(|x| x.abs() > EPS) && matches_values(&fields, &cross)
+        }
+        6 => {
+            // T11: Rank, nulitas, transpos
+            let a = Matrix::new(2, 3, vec![1., 2., -1., 2., 4., -2.]);
+            let (rank, nullity) = a.rank_and_nullity();
+            let t = a.transpose();
+            matches_values(&fields[..2], &[rank as f64, nullity as f64])
+                && matches_values(&fields[2..], &t.data)
+        }
+        7 => {
+            // T01-B (SL-4)
+            let a = Matrix::new(2, 2, vec![1., 2., 3., -1.]);
+            let v = Matrix::new(2, 1, vec![4., -2.]);
+            let Some(prod) = a.multiply(&v) else { return false; };
+            let t = a.transpose();
+            matches_values(&fields[..2], &prod.data) && matches_values(&fields[2..], &t.data)
+        }
+        8 => {
+            // T03-B (SL-5)
+            let a = Matrix::new(3, 3, vec![1., 0., 2., 0., 1., 0., 0., 0., 2.]);
+            let (Some(det), Some(inv)) = (a.det_obe(), a.inverse_gauss_jordan()) else {
+                return false;
+            };
+            matches_values(&fields[..1], &[det]) && matches_values(&fields[1..], &inv.data)
+        }
+        9 => {
+            // T04-B (SL-6)
+            let a = Matrix::new(2, 2, vec![1., 1., 1., -1.]);
+            let b = Matrix::new(2, 2, vec![2., -1., 4., -2.]);
+            let c = Matrix::new(2, 2, vec![1., 1., 1., 1.]);
+            let first = solve_spl_non_homogen(&a, &[5., 1.]);
+            let second = solve_spl_non_homogen(&b, &[4., 8.]);
+            let third = solve_spl_non_homogen(&c, &[2., 5.]);
+            for (i, s) in [(0, &first), (3, &second), (4, &third)] {
+                if !fields[i].trim().eq_ignore_ascii_case(kind(s)) {
+                    return false;
+                }
+            }
+            let NonHomogenSolution::Unique(x) = first else {
+                return false;
+            };
+            matches_values(&fields[1..3], &x)
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod panel_tests {
+    use super::*;
+
+    #[test]
+    fn all_six_topics_verify_correctly() {
+        // T01: A·v = [3, -4], A^T = [2,1, 1,3, 0,-1]
+        assert!(lab_check(
+            1,
+            &serde_json::to_string(&["3", "-4", "2", "1", "1", "3", "0", "-1"]).unwrap()
+        ));
+        // T03: det = -2, inv = [[-1.5,1,0],[0.5,0,0],[-0.5,0,1]]
+        assert!(lab_check(
+            2,
+            &serde_json::to_string(&["-2", "-1.5", "1", "0", "0.5", "0", "0", "-0.5", "0", "1"]).unwrap()
+        ));
+        // T04: unik, x=2, y=-1, tak hingga, tidak konsisten
+        assert!(lab_check(
+            3,
+            &serde_json::to_string(&["unik", "2", "-1", "tak hingga", "tidak konsisten"]).unwrap()
+        ));
+        // T05: [-2, 1, 0] satisfies x + 2y - z = 0
+        assert!(lab_check(4, &serde_json::to_string(&["-2", "1", "0"]).unwrap()));
+        assert!(!lab_check(4, &serde_json::to_string(&["0", "0", "0"]).unwrap()));
+        // T07: (2,-1,3) x (1,4,-2) = (-10, 7, 9)
+        assert!(lab_check(5, &serde_json::to_string(&["-10", "7", "9"]).unwrap()));
+        // T11: rank=1, nullity=2, A^T = [1,2, 2,4, -1,-2]
+        assert!(lab_check(
+            6,
+            &serde_json::to_string(&["1", "2", "1", "2", "2", "4", "-1", "-2"]).unwrap()
+        ));
+    }
+
+    #[test]
+    fn combat_t01_matrix_multiplier_works() {
+        let c = CombatState::start("test", "Subjek 01", 1, 80, 100, 6, 0.12);
+        let light = c.compute_attack_vector(WEAPON_MELEE, true, false);
+        let heavy = c.compute_attack_vector(WEAPON_MELEE, true, true);
+        assert!(heavy[0] > light[0]);
+        assert!(heavy[2] > light[2]);
+    }
+
+    #[test]
+    fn sl4_to_sl6_terminals_and_boss_regen_work() {
+        // Room 7 (SL-4 T01-B): A=[[1,2],[3,-1]], v=[4,-2]^T -> A*v=[0, 14], A^T=[1,3, 2,-1]
+        assert!(lab_check(
+            7,
+            &serde_json::to_string(&["0", "14", "1", "3", "2", "-1"]).unwrap()
+        ));
+        // Room 8 (SL-5 T03-B): A=[[1,0,2],[0,1,0],[0,0,2]] -> det=2, inv=[[1,0,-1],[0,1,0],[0,0,0.5]]
+        assert!(lab_check(
+            8,
+            &serde_json::to_string(&["2", "1", "0", "-1", "0", "1", "0", "0", "0", "0.5"]).unwrap()
+        ));
+        // Room 9 (SL-6 T04-B): unik (3, 2), tak hingga, tidak konsisten
+        assert!(lab_check(
+            9,
+            &serde_json::to_string(&["unik", "3", "2", "tak hingga", "tidak konsisten"]).unwrap()
+        ));
+
+        // Adaptive regeneration for Ilmuwan Gila (kind = 6)
+        let mut c = CombatState::start("sl7_scientist", "Ilmuwan Gila", 6, 220, 100, 6, 0.0);
+        c.enemy_hp = 180;
+        let mut ammo = 0;
+        let mut sfx = Vec::new();
+        for _ in 0..30 {
+            c.update(0.05, 0.0, false, false, false, false, WEAPON_MELEE, true, &mut ammo, &mut sfx);
+        }
+        assert!(c.enemy_hp > 180);
+    }
+}

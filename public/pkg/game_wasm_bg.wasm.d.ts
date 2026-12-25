@@ -1,0 +1,30 @@
+/* tslint:disable */
+/* eslint-disable */
+export const memory: WebAssembly.Memory;
+export const __wbg_gameengine_free: (a: number, b: number) => void;
+export const gameengine_export_state_json: (a: number) => [number, number];
+export const gameengine_flee_combat: (a: number) => void;
+export const gameengine_get_buffer_ptr: (a: number) => number;
+export const gameengine_get_height: (a: number) => number;
+export const gameengine_get_ui_snapshot_json: (a: number) => [number, number];
+export const gameengine_get_width: (a: number) => number;
+export const gameengine_import_state_json: (a: number, b: number, c: number) => number;
+export const gameengine_interact: (a: number) => [number, number];
+export const gameengine_mark_puzzle_solved: (a: number, b: number) => void;
+export const gameengine_new: () => number;
+export const gameengine_reset_after_defeat: (a: number) => void;
+export const gameengine_select_weapon: (a: number, b: number) => void;
+export const gameengine_set_aim_dir: (a: number, b: number, c: number) => void;
+export const gameengine_set_input: (a: number, b: number) => void;
+export const gameengine_step: (a: number, b: number) => void;
+export const gameengine_take_sfx_json: (a: number) => [number, number];
+export const gameengine_toggle_debug_light: (a: number) => number;
+export const gameengine_toggle_torch: (a: number) => void;
+export const gameengine_travel_to_level: (a: number, b: number) => number;
+export const lab_check: (a: number, b: number, c: number) => number;
+export const lab_problem: (a: number) => [number, number];
+export const __wbindgen_externrefs: WebAssembly.Table;
+export const __wbindgen_free: (a: number, b: number, c: number) => void;
+export const __wbindgen_malloc: (a: number, b: number) => number;
+export const __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
+export const __wbindgen_start: () => void;
