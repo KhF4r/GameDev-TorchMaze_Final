@@ -18,9 +18,10 @@ pub struct Enemy {
     pub hp: i32,
     pub pos: Vec2,
     pub dir: Vec2,
-    pub patrol_a: Vec2,
-    pub patrol_b: Vec2,
-    pub to_b: bool,
+    pub waypoints: Vec<Vec2>,
+    pub wp_idx: usize,
+    pub pause_timer: f32,
+    pub stuck_timer: f32,
     pub speed: f32,
     pub fov_range: f32,
     pub fov_deg: f32,
@@ -33,26 +34,32 @@ pub struct Enemy {
 
 impl Enemy {
     pub fn from_spawn(s: &EnemySpawn, defeated: bool) -> Self {
-        let pa = Vec2::new((s.patrol_a.0 * TILE_SIZE) as f32, (s.patrol_a.1 * TILE_SIZE) as f32);
-        let pb = Vec2::new((s.patrol_b.0 * TILE_SIZE) as f32, (s.patrol_b.1 * TILE_SIZE) as f32);
-        let dir = pb.sub(pa).normalize();
+        let waypoints: Vec<Vec2> = s
+            .waypoints
+            .iter()
+            .map(|&(tx, ty)| Vec2::new((tx * TILE_SIZE) as f32, (ty * TILE_SIZE) as f32))
+            .collect();
+        let start = waypoints.first().copied().unwrap_or_else(Vec2::zero);
+        let second = waypoints.get(1).copied().unwrap_or(start);
+        let dir = second.sub(start).normalize();
         Self {
             id: s.id,
             name: s.name,
             kind: s.kind,
             max_hp: s.max_hp,
             hp: s.max_hp,
-            pos: pa,
+            pos: start,
             dir: if dir.norm() > 0.0 { dir } else { Vec2::new(1.0, 0.0) },
-            patrol_a: pa,
-            patrol_b: pb,
-            to_b: true,
+            waypoints,
+            wp_idx: if s.waypoints.len() > 1 { 1 } else { 0 },
+            pause_timer: 0.0,
+            stuck_timer: 0.0,
             speed: s.speed,
             fov_range: s.fov_range,
             fov_deg: s.fov_deg,
             alert_state: EnemyAlertState::Patrol,
             alert_level: 0.0,
-            last_seen_pos: pa,
+            last_seen_pos: start,
             search_timer: 0.0,
             defeated,
         }
@@ -62,7 +69,8 @@ impl Enemy {
         Vec2::new(self.pos.x + 8.0, self.pos.y + 8.0)
     }
 
-    /// Update AI musuh. Mengembalikan `(triggered_warning_beep, triggered_combat)`.
+    /// Update AI musuh (roaming multi-waypoint + warning + chase + search).
+    /// Mengembalikan `(triggered_warning_beep, triggered_combat)`.
     pub fn update<F, G>(
         &mut self,
         player_center: Vec2,
@@ -141,15 +149,41 @@ impl Enemy {
         // Gerak sesuai state
         match self.alert_state {
             EnemyAlertState::Patrol => {
-                let target = if self.to_b { self.patrol_b } else { self.patrol_a };
+                if self.waypoints.is_empty() {
+                    return (beep, false);
+                }
+                if self.pause_timer > 0.0 {
+                    self.pause_timer -= dt;
+                    // Tengok pelan saat berhenti di persimpangan
+                    let sway = (self.pause_timer * 3.0).sin() * 0.25;
+                    let base = self.waypoints[self.wp_idx].sub(self.pos).normalize();
+                    if base.norm() > 0.1 {
+                        self.dir = Vec2::new(base.x - base.y * sway, base.y + base.x * sway).normalize();
+                    }
+                    return (beep, false);
+                }
+
+                let target = self.waypoints[self.wp_idx];
                 let d = target.sub(self.pos);
-                if d.norm() <= self.speed.max(0.5) {
+                let step_len = self.speed.max(0.5);
+                if d.norm() <= step_len {
                     self.pos = target;
-                    self.to_b = !self.to_b;
+                    self.wp_idx = (self.wp_idx + 1) % self.waypoints.len();
+                    self.pause_timer = 0.45;
+                    self.stuck_timer = 0.0;
                 } else {
                     let dir = d.normalize();
                     self.dir = dir;
-                    self.try_move(dir.scale(self.speed), &hits_wall);
+                    let moved = self.try_move_roam(dir.scale(self.speed), &hits_wall);
+                    if !moved {
+                        self.stuck_timer += dt;
+                        if self.stuck_timer > 0.8 {
+                            self.wp_idx = (self.wp_idx + 1) % self.waypoints.len();
+                            self.stuck_timer = 0.0;
+                        }
+                    } else {
+                        self.stuck_timer = 0.0;
+                    }
                 }
             }
             EnemyAlertState::Warning => {
@@ -163,7 +197,7 @@ impl Enemy {
                 if d.norm() > 2.0 {
                     let dir = d.normalize();
                     self.dir = dir;
-                    self.try_move(dir.scale(self.speed * 1.65), &hits_wall);
+                    self.try_move_roam(dir.scale(self.speed * 1.65), &hits_wall);
                 }
             }
             EnemyAlertState::Search => {
@@ -171,9 +205,9 @@ impl Enemy {
                 if d.norm() > 4.0 {
                     let dir = d.normalize();
                     self.dir = dir;
-                    self.try_move(dir.scale(self.speed * 0.9), &hits_wall);
+                    self.try_move_roam(dir.scale(self.speed * 0.9), &hits_wall);
                 } else {
-                    // Tengok kiri-kanan pelan
+                    // Tengok kiri-kanan pelan saat mencari
                     let angle = (self.search_timer * 2.5).sin();
                     self.dir = Vec2::new(angle, (1.0 - angle * angle).max(0.0).sqrt()).normalize();
                 }
@@ -184,10 +218,11 @@ impl Enemy {
         (beep, trigger_combat)
     }
 
-    fn try_move<G>(&mut self, delta: Vec2, hits_wall: &G)
+    fn try_move_roam<G>(&mut self, delta: Vec2, hits_wall: &G) -> bool
     where
         G: Fn(f32, f32) -> bool,
     {
+        let prev = self.pos;
         let mut next = self.pos.add(delta);
         if hits_wall(next.x, self.pos.y) {
             next.x = self.pos.x;
@@ -195,6 +230,17 @@ impl Enemy {
         if hits_wall(next.x, next.y) {
             next.y = self.pos.y;
         }
+        // Jika salah satu sumbu tertahan & gerakan diagonal/sejajar hampir nol, bantu geser sedikit di sumbu bebas
+        if (next.x - prev.x).abs() < 0.01 && (next.y - prev.y).abs() < 0.01 {
+            let step = delta.norm().max(0.4);
+            for (ox, oy) in [(step, 0.0), (-step, 0.0), (0.0, step), (0.0, -step)] {
+                if !hits_wall(self.pos.x + ox, self.pos.y + oy) {
+                    next = Vec2::new(self.pos.x + ox, self.pos.y + oy);
+                    break;
+                }
+            }
+        }
         self.pos = next;
+        self.pos.sub(prev).norm() > 0.01
     }
 }

@@ -196,3 +196,18 @@ pub(super) async fn audit_logs(
     .map_err(internal_error)??;
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(logs)))
 }
+
+pub(super) async fn clear_audit_logs(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let user_id = session_user(&state, &headers)?;
+    let deleted = tokio::task::spawn_blocking(move || {
+        let conn = lock(&state.db)?;
+        conn.execute("DELETE FROM spl_audit_logs WHERE user_id = ?1", [user_id])
+            .map_err(internal_error)
+    })
+    .await
+    .map_err(internal_error)??;
+    Ok(Json(serde_json::json!({ "deleted": deleted })))
+}

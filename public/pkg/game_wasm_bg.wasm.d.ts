@@ -2,10 +2,14 @@
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
 export const __wbg_gameengine_free: (a: number, b: number) => void;
+export const gameengine_dev_jump_level: (a: number, b: number) => number;
+export const gameengine_dev_unlock_all: (a: number) => void;
 export const gameengine_export_state_json: (a: number) => [number, number];
 export const gameengine_flee_combat: (a: number) => void;
 export const gameengine_get_buffer_ptr: (a: number) => number;
 export const gameengine_get_height: (a: number) => number;
+export const gameengine_get_level_preview_json: (a: number, b: number) => [number, number];
+export const gameengine_get_skip_cutscene: (a: number) => number;
 export const gameengine_get_ui_snapshot_json: (a: number) => [number, number];
 export const gameengine_get_width: (a: number) => number;
 export const gameengine_import_state_json: (a: number, b: number, c: number) => number;
@@ -14,9 +18,13 @@ export const gameengine_load_sprite_atlas: (a: number, b: number, c: number, d: 
 export const gameengine_mark_puzzle_solved: (a: number, b: number) => void;
 export const gameengine_new: () => number;
 export const gameengine_reset_after_defeat: (a: number) => void;
+export const gameengine_reset_new_game: (a: number) => void;
 export const gameengine_select_weapon: (a: number, b: number) => void;
 export const gameengine_set_aim_dir: (a: number, b: number, c: number) => void;
+export const gameengine_set_debug_light: (a: number, b: number) => void;
+export const gameengine_set_god_mode: (a: number, b: number) => void;
 export const gameengine_set_input: (a: number, b: number) => void;
+export const gameengine_set_skip_cutscene: (a: number, b: number) => void;
 export const gameengine_step: (a: number, b: number) => void;
 export const gameengine_take_sfx_json: (a: number) => [number, number];
 export const gameengine_toggle_debug_light: (a: number) => number;

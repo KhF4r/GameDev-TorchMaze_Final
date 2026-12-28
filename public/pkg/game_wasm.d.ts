@@ -4,10 +4,14 @@
 export class GameEngine {
     free(): void;
     [Symbol.dispose](): void;
+    dev_jump_level(target: number): boolean;
+    dev_unlock_all(): void;
     export_state_json(): string;
     flee_combat(): void;
     get_buffer_ptr(): number;
     get_height(): number;
+    get_level_preview_json(level: number): string;
+    get_skip_cutscene(): boolean;
     get_ui_snapshot_json(): string;
     get_width(): number;
     import_state_json(json: string): boolean;
@@ -23,9 +27,13 @@ export class GameEngine {
     mark_puzzle_solved(room: number): void;
     constructor();
     reset_after_defeat(): void;
+    reset_new_game(): void;
     select_weapon(weapon: number): void;
     set_aim_dir(dx: number, dy: number): void;
+    set_debug_light(enabled: boolean): void;
+    set_god_mode(enabled: boolean): void;
     set_input(mask: number): void;
+    set_skip_cutscene(enabled: boolean): void;
     step(dt_sec: number): void;
     take_sfx_json(): string;
     toggle_debug_light(): boolean;
@@ -42,10 +50,14 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_gameengine_free: (a: number, b: number) => void;
+    readonly gameengine_dev_jump_level: (a: number, b: number) => number;
+    readonly gameengine_dev_unlock_all: (a: number) => void;
     readonly gameengine_export_state_json: (a: number) => [number, number];
     readonly gameengine_flee_combat: (a: number) => void;
     readonly gameengine_get_buffer_ptr: (a: number) => number;
     readonly gameengine_get_height: (a: number) => number;
+    readonly gameengine_get_level_preview_json: (a: number, b: number) => [number, number];
+    readonly gameengine_get_skip_cutscene: (a: number) => number;
     readonly gameengine_get_ui_snapshot_json: (a: number) => [number, number];
     readonly gameengine_get_width: (a: number) => number;
     readonly gameengine_import_state_json: (a: number, b: number, c: number) => number;
@@ -54,9 +66,13 @@ export interface InitOutput {
     readonly gameengine_mark_puzzle_solved: (a: number, b: number) => void;
     readonly gameengine_new: () => number;
     readonly gameengine_reset_after_defeat: (a: number) => void;
+    readonly gameengine_reset_new_game: (a: number) => void;
     readonly gameengine_select_weapon: (a: number, b: number) => void;
     readonly gameengine_set_aim_dir: (a: number, b: number, c: number) => void;
+    readonly gameengine_set_debug_light: (a: number, b: number) => void;
+    readonly gameengine_set_god_mode: (a: number, b: number) => void;
     readonly gameengine_set_input: (a: number, b: number) => void;
+    readonly gameengine_set_skip_cutscene: (a: number, b: number) => void;
     readonly gameengine_step: (a: number, b: number) => void;
     readonly gameengine_take_sfx_json: (a: number) => [number, number];
     readonly gameengine_toggle_debug_light: (a: number) => number;

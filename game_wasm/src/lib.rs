@@ -54,8 +54,38 @@ pub struct SaveSnapshot {
 }
 
 #[derive(Serialize)]
+struct QuestItem {
+    text: String,
+    done: bool,
+}
+
+#[derive(Serialize)]
+struct ClueInfo {
+    id: String,
+    level: u8,
+    target_code: String,
+    rooms: Vec<u32>,
+    text: String,
+}
+
+#[derive(Serialize)]
+struct LevelPreview {
+    level: u8,
+    name: String,
+    total_enemies: usize,
+    remaining_enemies: usize,
+    total_terminals: usize,
+    solved_terminals: usize,
+    total_pickups: usize,
+    collected_pickups: usize,
+    width: usize,
+    height: usize,
+    tiles: Vec<u8>,
+}
+
+#[derive(Serialize)]
 struct UiPrompt {
-    kind: &'static str, // "", "elevator", "terminal", "pickup", "enemy"
+    kind: &'static str, // "", "elevator", "terminal", "pickup", "enemy", "crest"
     label: String,
     room: u32,
     code: String,
@@ -70,6 +100,9 @@ struct UiSnapshot {
     hp: i32,
     battery: f32,
     torch_on: bool,
+    debug_light: bool,
+    god_mode: bool,
+    skip_cutscene: bool,
     has_melee: bool,
     has_handgun: bool,
     ammo: i32,
@@ -78,6 +111,10 @@ struct UiSnapshot {
     audio_log_sl3: bool,
     spotted_count: u32,
     puzzles_done: [bool; 9],
+    quests: Vec<QuestItem>,
+    collected_clues: Vec<ClueInfo>,
+    remaining_enemies: usize,
+    total_enemies: usize,
     prompt: UiPrompt,
     combat_enemy_name: String,
     combat_enemy_hp: i32,
@@ -102,6 +139,8 @@ pub struct GameEngine {
     torch_dir: Vec2,
     torch_on: bool,
     debug_light: bool,
+    god_mode: bool,
+    skip_cutscene: bool,
     hp: i32,
     battery: f32,
     has_melee: bool,
@@ -114,6 +153,7 @@ pub struct GameEngine {
     game_won: bool,
     defeated_enemies: Vec<String>,
     collected_items: Vec<String>,
+    dropped_clues: Vec<(String, f32, f32)>,
     enemies: Vec<Enemy>,
     combat: Option<CombatState>,
     combat_outcome_last: u8,
@@ -147,6 +187,8 @@ impl GameEngine {
             torch_dir: Vec2::new(1.0, 0.0),
             torch_on: true,
             debug_light: false,
+            god_mode: false,
+            skip_cutscene: false,
             hp: 100,
             battery: 100.0,
             has_melee: false,
@@ -159,6 +201,7 @@ impl GameEngine {
             game_won: false,
             defeated_enemies: Vec::new(),
             collected_items: Vec::new(),
+            dropped_clues: Vec::new(),
             enemies: Vec::new(),
             combat: None,
             combat_outcome_last: 0,
@@ -220,6 +263,119 @@ impl GameEngine {
     pub fn toggle_debug_light(&mut self) -> bool {
         self.debug_light = !self.debug_light;
         self.debug_light
+    }
+
+    pub fn set_debug_light(&mut self, enabled: bool) {
+        self.debug_light = enabled;
+    }
+
+    pub fn set_god_mode(&mut self, enabled: bool) {
+        self.god_mode = enabled;
+        self.set_toast(if enabled {
+            "DEV: God Mode & 1-Hit Kill AKTIF."
+        } else {
+            "DEV: God Mode dimatikan."
+        });
+    }
+
+    pub fn set_skip_cutscene(&mut self, enabled: bool) {
+        self.skip_cutscene = enabled;
+    }
+
+    pub fn get_skip_cutscene(&self) -> bool {
+        self.skip_cutscene
+    }
+
+    pub fn dev_unlock_all(&mut self) {
+        self.unlocked_level = 7;
+        self.has_melee = true;
+        self.has_handgun = true;
+        self.ammo = self.ammo.max(18);
+        self.battery = 100.0;
+        self.hp = 100;
+        self.set_toast("DEV: Semua Sub-Level (SL-1..SL-7) & senjata dibuka.");
+        self.sfx_queue.push("puzzle_ok");
+    }
+
+    pub fn dev_jump_level(&mut self, target: u8) -> bool {
+        if !(1..=7).contains(&target) {
+            return false;
+        }
+        self.unlocked_level = self.unlocked_level.max(target);
+        self.travel_to_level(target)
+    }
+
+    pub fn reset_new_game(&mut self) {
+        let start_x = (self.levels[0].spawn_tx * TILE_SIZE) as f32;
+        let start_y = (self.levels[0].spawn_ty * TILE_SIZE) as f32;
+        self.current_level = 1;
+        self.unlocked_level = 1;
+        self.mode = MODE_EXPLORE;
+        self.player_pos = Vec2::new(start_x, start_y);
+        self.player_vel = Vec2::zero();
+        self.torch_dir = Vec2::new(1.0, 0.0);
+        self.torch_on = true;
+        self.hp = 100;
+        self.battery = 100.0;
+        self.has_melee = false;
+        self.has_handgun = false;
+        self.ammo = 0;
+        self.active_weapon = WEAPON_MELEE;
+        self.audio_log_sl3 = false;
+        self.spotted_count = 0;
+        self.puzzles_done = [false; 9];
+        self.game_won = false;
+        self.defeated_enemies.clear();
+        self.collected_items.clear();
+        self.dropped_clues.clear();
+        self.combat = None;
+        self.combat_outcome_last = 0;
+        self.invuln_timer = 0.0;
+        self.spawn_level_enemies();
+        self.update_camera();
+        self.set_toast("Mulai baru: Temukan baterai & pipa besi, lalu buka Terminal T01.");
+        self.render();
+    }
+
+    pub fn get_level_preview_json(&self, level: u8) -> String {
+        let idx = (level.clamp(1, 7) - 1) as usize;
+        let lvl = &self.levels[idx];
+        let total_enemies = lvl.enemies.len();
+        let remaining_enemies = lvl
+            .enemies
+            .iter()
+            .filter(|e| !self.defeated_enemies.iter().any(|id| id == e.id))
+            .count();
+        let total_terminals = lvl.terminals.len();
+        let solved_terminals = lvl
+            .terminals
+            .iter()
+            .filter(|tm| self.puzzles_done[(tm.room - 1) as usize])
+            .count();
+        let total_pickups = lvl.pickups.len();
+        let collected_pickups = lvl
+            .pickups
+            .iter()
+            .filter(|p| self.collected_items.iter().any(|id| id == p.id))
+            .count();
+        let mut tiles = Vec::with_capacity(MAP_W * MAP_H);
+        for row in &lvl.tiles {
+            tiles.extend_from_slice(row);
+        }
+        let preview = LevelPreview {
+            level: lvl.level,
+            name: lvl.name.to_string(),
+            total_enemies,
+            remaining_enemies,
+            total_terminals,
+            solved_terminals,
+            total_pickups,
+            collected_pickups,
+            width: MAP_W,
+            height: MAP_H,
+            tiles,
+        };
+        serde_json::to_string(&preview).expect("serializable preview")
     }
 
     pub fn select_weapon(&mut self, weapon: u8) {
@@ -304,7 +460,21 @@ impl GameEngine {
         let pc = self.player_center();
         let lvl_idx = (self.current_level - 1) as usize;
 
-        // 1. Cek pickup terdekat
+        // 1. Cek drop clue dari musuh yang dikalahkan
+        if let Some(pos_idx) = self.dropped_clues.iter().position(|(_, cx, cy)| {
+            pc.sub(Vec2::new(*cx + 8.0, *cy + 8.0)).norm() <= 22.0
+        }) {
+            let (clue_id, _, _) = self.dropped_clues.remove(pos_idx);
+            if !self.collected_items.iter().any(|x| x == &clue_id) {
+                self.collected_items.push(clue_id.clone());
+            }
+            let code = self.find_clue_code(&clue_id).unwrap_or("Terminal");
+            self.set_toast(&format!("Clue {code} diambil! Lihat di Inventori [I] atau Terminal."));
+            self.sfx_queue.push("pickup");
+            return r#"{"action":"pickup"}"#.to_string();
+        }
+
+        // 1b. Cek pickup terdekat
         let mut picked: Option<(String, PickupKind, i32)> = None;
         for p in &self.levels[lvl_idx].pickups {
             if self.collected_items.iter().any(|id| id == p.id) {
@@ -484,6 +654,8 @@ impl GameEngine {
             None => (String::new(), 0, 1),
         };
         let mag_ammo = self.combat.as_ref().map_or(0, |c| c.mag_ammo);
+        let total_enemies = lvl.enemies.len();
+        let remaining_enemies = self.enemies.iter().filter(|e| !e.defeated).count();
         let snap = UiSnapshot {
             mode: self.mode,
             current_level: self.current_level,
@@ -492,6 +664,9 @@ impl GameEngine {
             hp: self.hp,
             battery: self.battery,
             torch_on: self.torch_on,
+            debug_light: self.debug_light,
+            god_mode: self.god_mode,
+            skip_cutscene: self.skip_cutscene,
             has_melee: self.has_melee,
             has_handgun: self.has_handgun,
             ammo: self.ammo,
@@ -500,6 +675,10 @@ impl GameEngine {
             audio_log_sl3: self.audio_log_sl3,
             spotted_count: self.spotted_count,
             puzzles_done: self.puzzles_done,
+            quests: self.compute_quests(),
+            collected_clues: self.collect_clue_infos(),
+            remaining_enemies,
+            total_enemies,
             prompt: self.compute_prompt(),
             combat_enemy_name: ce_name,
             combat_enemy_hp: ce_hp,
@@ -585,14 +764,53 @@ impl GameEngine {
 
     fn spawn_level_enemies(&mut self) {
         let lvl = &self.levels[(self.current_level - 1) as usize];
+        self.dropped_clues.clear();
         self.enemies = lvl
             .enemies
             .iter()
             .map(|sp| {
                 let defeated = self.defeated_enemies.iter().any(|id| id == sp.id);
-                Enemy::from_spawn(sp, defeated)
+                let enemy = Enemy::from_spawn(sp, defeated);
+                if defeated {
+                    if let Some(clue) = &sp.clue {
+                        if !self.collected_items.iter().any(|id| id == clue.id) {
+                            self.dropped_clues
+                                .push((clue.id.to_string(), enemy.pos.x, enemy.pos.y));
+                        }
+                    }
+                }
+                enemy
             })
             .collect();
+    }
+
+    fn find_clue_code(&self, clue_id: &str) -> Option<&'static str> {
+        self.levels
+            .iter()
+            .flat_map(|l| l.enemies.iter())
+            .filter_map(|e| e.clue.as_ref())
+            .find(|c| c.id == clue_id)
+            .map(|c| c.target_code)
+    }
+
+    fn collect_clue_infos(&self) -> Vec<ClueInfo> {
+        let mut out = Vec::new();
+        for lvl in &self.levels {
+            for e in &lvl.enemies {
+                if let Some(clue) = &e.clue {
+                    if self.collected_items.iter().any(|id| id == clue.id) {
+                        out.push(ClueInfo {
+                            id: clue.id.to_string(),
+                            level: lvl.level,
+                            target_code: clue.target_code.to_string(),
+                            rooms: clue.rooms.to_vec(),
+                            text: clue.text.to_string(),
+                        });
+                    }
+                }
+            }
+        }
+        out
     }
 
     fn is_solid_tile_idx(&self, tx: usize, ty: usize) -> bool {
@@ -806,6 +1024,7 @@ impl GameEngine {
             dash,
             self.active_weapon,
             self.has_melee,
+            self.god_mode,
             &mut self.ammo,
             &mut self.sfx_queue,
         );
@@ -818,14 +1037,34 @@ impl GameEngine {
             CombatOutcome::Victory => {
                 self.ammo += combat.mag_ammo;
                 self.defeated_enemies.push(combat.enemy_id.to_string());
+                let mut drop_pos = None;
                 if let Some(e) = self.enemies.iter_mut().find(|e| e.id == combat.enemy_id) {
                     e.defeated = true;
                     e.hp = 0;
+                    drop_pos = Some(e.pos);
+                }
+                let lvl = &self.levels[(self.current_level - 1) as usize];
+                let mut dropped_clue = false;
+                if let Some(sp) = lvl.enemies.iter().find(|s| s.id == combat.enemy_id) {
+                    if let Some(clue) = &sp.clue {
+                        if !self.collected_items.iter().any(|id| id == clue.id)
+                            && !self.dropped_clues.iter().any(|(id, _, _)| id == clue.id)
+                        {
+                            let p = drop_pos.unwrap_or_else(|| {
+                                let wp = sp.waypoints[0];
+                                Vec2::new((wp.0 * TILE_SIZE) as f32, (wp.1 * TILE_SIZE) as f32)
+                            });
+                            self.dropped_clues.push((clue.id.to_string(), p.x, p.y));
+                            dropped_clue = true;
+                        }
+                    }
                 }
                 self.mode = MODE_EXPLORE;
                 self.combat_outcome_last = 1;
                 if combat.enemy_kind == 6 {
                     self.set_toast("Ilmuwan Gila tumbang! Dekati Crest dan tekan [E] untuk membebaskannya.");
+                } else if dropped_clue {
+                    self.set_toast(&format!("{} dikalahkan & menjatuhkan Clue Terminal! Tekan [E] untuk mengambil.", combat.enemy_name));
                 } else {
                     self.set_toast(&format!("{} dikalahkan!", combat.enemy_name));
                 }
@@ -844,9 +1083,65 @@ impl GameEngine {
         }
     }
 
+    fn compute_quests(&self) -> Vec<QuestItem> {
+        let q = |text: &str, done: bool| QuestItem {
+            text: text.to_string(),
+            done,
+        };
+        let has_collected = |id: &str| self.collected_items.iter().any(|x| x == id);
+        let enemy_down = |id: &str| self.defeated_enemies.iter().any(|x| x == id);
+        match self.current_level {
+            1 => vec![
+                q("Ambil Baterai cadangan", has_collected("sl1_bat_1") || has_collected("sl1_bat_2")),
+                q("Ambil Pipa Besi (Melee)", self.has_melee),
+                q("Selesaikan Terminal T01", self.puzzles_done[0]),
+                q("Gunakan Lift ke SL-2", self.unlocked_level >= 2 && self.current_level > 1),
+            ],
+            2 => vec![
+                q("Selesaikan Terminal T03 (Buka Cache)", self.puzzles_done[1]),
+                q("Ambil Handgun di ruang cache", self.has_handgun),
+                q("Selesaikan Terminal T04 (Buka Lift SL-3)", self.puzzles_done[2]),
+            ],
+            3 => vec![
+                q("Selesaikan Terminal T05 (Buka Cache)", self.puzzles_done[3]),
+                q("Putar Audio Log Subjek 06", self.audio_log_sl3),
+                q("Kalibrasi T07 & Verifikasi T11", self.puzzles_done[4] && self.puzzles_done[5]),
+            ],
+            4 => vec![
+                q("Lewati / kalahkan Subjek 03", enemy_down("sl4_subj_3") || self.puzzles_done[6]),
+                q("Selesaikan Terminal T01-B (Buka Lift SL-5)", self.puzzles_done[6]),
+            ],
+            5 => vec![
+                q("Lewati / kalahkan Subjek 04", enemy_down("sl5_subj_4") || self.puzzles_done[7]),
+                q("Selesaikan Terminal T03-B (Buka Lift SL-6)", self.puzzles_done[7]),
+            ],
+            6 => vec![
+                q("Lewati / kalahkan Subjek 05", enemy_down("sl6_subj_5") || self.puzzles_done[8]),
+                q("Selesaikan Terminal T04-B (Segel Core Chamber)", self.puzzles_done[8]),
+            ],
+            7 => vec![
+                q("Kalahkan Ilmuwan Gila", enemy_down("sl7_scientist")),
+                q("Dekati Crest dan tekan [E] untuk membebaskannya", self.game_won),
+            ],
+            _ => vec![],
+        }
+    }
+
     fn compute_prompt(&self) -> UiPrompt {
         let lvl = &self.levels[(self.current_level - 1) as usize];
         let pc = self.player_center();
+
+        for (cid, cx, cy) in &self.dropped_clues {
+            if pc.sub(Vec2::new(*cx + 8.0, *cy + 8.0)).norm() <= 22.0 {
+                let code = self.find_clue_code(cid).unwrap_or("Terminal");
+                return UiPrompt {
+                    kind: "pickup",
+                    label: format!("[E] Ambil Clue ({code})"),
+                    room: 0,
+                    code: String::new(),
+                };
+            }
+        }
 
         for p in &lvl.pickups {
             if self.collected_items.iter().any(|id| id == p.id) {
@@ -977,6 +1272,7 @@ impl GameEngine {
             self.player_vel.norm() > 0.05,
             self.puzzles_done,
             &self.collected_items,
+            &self.dropped_clues,
             &self.enemies,
             &is_solid_tile,
             self.sprites.as_ref(),
@@ -1306,8 +1602,54 @@ mod panel_tests {
         let mut ammo = 0;
         let mut sfx = Vec::new();
         for _ in 0..30 {
-            c.update(0.05, 0.0, false, false, false, false, WEAPON_MELEE, true, &mut ammo, &mut sfx);
+            c.update(0.05, 0.0, false, false, false, false, WEAPON_MELEE, true, false, &mut ammo, &mut sfx);
         }
         assert!(c.enemy_hp > 180);
+
+        // God Mode: 0 damage taken & 1-hit kill
+        let mut g = CombatState::start("sl7_scientist", "Ilmuwan Gila", 6, 220, 100, 6, 0.0);
+        g.enemy_x = g.player_x + 30.0;
+        g.update(0.05, 0.0, true, false, false, false, WEAPON_MELEE, true, true, &mut ammo, &mut sfx);
+        for _ in 0..5 {
+            g.update(0.05, 0.0, false, false, false, false, WEAPON_MELEE, true, true, &mut ammo, &mut sfx);
+        }
+        assert_eq!(g.enemy_hp, 0);
+        assert_eq!(g.outcome, CombatOutcome::Victory);
+        assert_eq!(g.player_hp, 100);
+    }
+
+    #[test]
+    fn enemy_roaming_moves_xy_and_drops_clue_on_defeat() {
+        let mut eng = GameEngine::new();
+        let start_pos = eng.enemies[0].pos;
+        // Simulasikan beberapa detik patroli roaming SL-1
+        for _ in 0..400 {
+            eng.enemies[0].update(
+                Vec2::new(0.0, 0.0),
+                false,
+                0.016,
+                |_, _| false,
+                |_, _| false,
+            );
+        }
+        let moved = eng.enemies[0].pos.sub(start_pos);
+        assert!(moved.x.abs() > 1.0 || moved.y.abs() > 1.0);
+
+        // Kalahkan musuh SL-1 via god mode combat -> drop clue -> ambil clue
+        eng.set_god_mode(true);
+        eng.start_combat(0);
+        eng.combat.as_mut().unwrap().enemy_x = 105.0;
+        eng.set_input(INPUT_LIGHT);
+        for _ in 0..10 {
+            eng.step(0.05);
+        }
+        assert_eq!(eng.mode, MODE_EXPLORE);
+        assert_eq!(eng.dropped_clues.len(), 1);
+        let (_, cx, cy) = eng.dropped_clues[0];
+        eng.player_pos = Vec2::new(cx, cy);
+        let res = eng.interact();
+        assert!(res.contains("pickup"));
+        assert!(eng.dropped_clues.is_empty());
+        assert!(!eng.collect_clue_infos().is_empty());
     }
 }

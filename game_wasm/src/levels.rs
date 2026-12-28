@@ -50,16 +50,24 @@ pub struct DoorDef {
 }
 
 #[derive(Clone, Debug)]
+pub struct EnemyClue {
+    pub id: &'static str,
+    pub target_code: &'static str,
+    pub rooms: &'static [u32],
+    pub text: &'static str,
+}
+
+#[derive(Clone, Debug)]
 pub struct EnemySpawn {
     pub id: &'static str,
     pub name: &'static str,
     pub kind: u8, // 0=Guard, 1..5=Subjek 01..05, 6=Ilmuwan Gila
     pub max_hp: i32,
-    pub patrol_a: (usize, usize),
-    pub patrol_b: (usize, usize),
+    pub waypoints: Vec<(usize, usize)>,
     pub speed: f32,
     pub fov_range: f32,
     pub fov_deg: f32,
+    pub clue: Option<EnemyClue>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -180,11 +188,16 @@ pub fn build_levels() -> [LevelDef; 7] {
             name: "Penjaga Keamanan",
             kind: 0,
             max_hp: 55,
-            patrol_a: (18, 11),
-            patrol_b: (25, 11),
-            speed: 0.42,
+            waypoints: vec![(15, 6), (25, 6), (25, 14), (18, 14), (18, 11), (15, 11)],
+            speed: 0.44,
             fov_range: 68.0,
             fov_deg: 58.0,
+            clue: Some(EnemyClue {
+                id: "clue_sl1",
+                target_code: "T01",
+                rooms: &[1],
+                text: "Memo Penjaga (T01): Baris 1 A·v = 2(2)+1(-1)+0(3) = 3, Baris 2 = 1(2)+3(-1)+(-1)(3) = -4. Untuk Aᵀ, kolom ke-1 adalah [2, 1, 0].",
+            }),
         }],
         breadcrumbs: vec![
             (56.0, 56.0),
@@ -219,7 +232,7 @@ pub fn build_levels() -> [LevelDef; 7] {
             "#...#.....###...####..##...#",
             "#...:.....#.#..............#",
             "#...#.....#.#...::::::::...#",
-            "#######D###.#...#......#...#",
+            "#######D#####...#......#...#",
             "#...........#...#..##..#...#",
             "#..###..#...#...#..##..#...#",
             "#..#....#...#..............#",
@@ -290,11 +303,16 @@ pub fn build_levels() -> [LevelDef; 7] {
             name: "Subjek 01",
             kind: 1,
             max_hp: 80,
-            patrol_a: (16, 12),
-            patrol_b: (25, 12),
-            speed: 0.52,
+            waypoints: vec![(14, 7), (25, 7), (25, 16), (17, 16), (17, 12), (14, 12)],
+            speed: 0.54,
             fov_range: 76.0,
             fov_deg: 62.0,
+            clue: Some(EnemyClue {
+                id: "clue_sl2",
+                target_code: "T03 & T04",
+                rooms: &[2, 3],
+                text: "Catatan Riset Subjek 01: [T03] det(A) = -2 dan baris pertama A⁻¹ = [-1.5, 1, 0]. [T04] SPL I punya solusi unik (x=2, y=-1); SPL II kelipatan 2 sehingga solusinya 'tak hingga'.",
+            }),
         }],
         breadcrumbs: vec![
             (56.0, 56.0),
@@ -328,14 +346,14 @@ pub fn build_levels() -> [LevelDef; 7] {
             "#...#.....:::...####..##...#",
             "#...:.....#.#..............#",
             "#...#.....#.#...::::::::...#",
-            "#...#..####.#...#......#...#",
+            "#...#...###.#...#......#...#",
             "#######D#...#...#..##..#...#",
             "#.......#...#...#..##..#...#",
             "#..##...#...#..............#",
             "#..##...#...#####..##..##..#",
-            "#...........#..........T...#",
+            "#.......#...#..........T...#",
             "#..##...#...:::::......#...#",
-            "#..........................#",
+            "#.......#..................#",
             "############################",
         ]),
         terminals: vec![
@@ -398,11 +416,16 @@ pub fn build_levels() -> [LevelDef; 7] {
             name: "Subjek 02",
             kind: 2,
             max_hp: 105,
-            patrol_a: (15, 7),
-            patrol_b: (25, 7),
+            waypoints: vec![(14, 7), (25, 7), (25, 12), (14, 12), (14, 10), (10, 10), (10, 16), (17, 16), (17, 12)],
             speed: 0.60,
             fov_range: 84.0,
             fov_deg: 66.0,
+            clue: Some(EnemyClue {
+                id: "clue_sl3",
+                target_code: "T05, T07 & T11",
+                rooms: &[4, 5, 6],
+                text: "Catatan Arsip Subjek 02: [T05] x+2y-z=0, coba [-2, 1, 0]. [T07] a×b menghasilkan komponen x = (-1)(-2)-(3)(4) = -10. [T11] baris 2 kelipatan baris 1 maka Rank=1, Nulitas=2.",
+            }),
         }],
         breadcrumbs: vec![
             (56.0, 56.0),
@@ -488,11 +511,16 @@ pub fn build_levels() -> [LevelDef; 7] {
             name: "Subjek 03",
             kind: 3,
             max_hp: 125,
-            patrol_a: (16, 12),
-            patrol_b: (25, 12),
+            waypoints: vec![(15, 7), (25, 7), (25, 12), (10, 12), (10, 16), (18, 16), (18, 12), (15, 12)],
             speed: 0.64,
             fov_range: 88.0,
             fov_deg: 68.0,
+            clue: Some(EnemyClue {
+                id: "clue_sl4",
+                target_code: "T01-B",
+                rooms: &[7],
+                text: "Fragmen Sandi Subjek 03 (T01-B): (A·v)[1] = 1(4)+2(-2) = 0, (A·v)[2] = 3(4)+(-1)(-2) = 14. Transpos Aᵀ baris 1 = [1, 3].",
+            }),
         }],
         breadcrumbs: vec![
             (56.0, 56.0),
@@ -527,7 +555,7 @@ pub fn build_levels() -> [LevelDef; 7] {
             "#...:....#..#..#...#.......#",
             "#...#..........#...#..:::..#",
             "#...#..######..#...#..#.#..#",
-            "#..............#......#.#..#",
+            "#..............#...........#",
             "#.###..#####...#####..#.#..#",
             "#...#......#...............#",
             "#...#......#...#####..###..#",
@@ -578,11 +606,16 @@ pub fn build_levels() -> [LevelDef; 7] {
             name: "Subjek 04",
             kind: 4,
             max_hp: 145,
-            patrol_a: (16, 10),
-            patrol_b: (25, 10),
+            waypoints: vec![(13, 10), (6, 10), (6, 8), (13, 8), (13, 12), (25, 12), (25, 7), (20, 7), (20, 10)],
             speed: 0.68,
             fov_range: 92.0,
             fov_deg: 70.0,
+            clue: Some(EnemyClue {
+                id: "clue_sl5",
+                target_code: "T03-B",
+                rooms: &[8],
+                text: "Kunci Karantina Subjek 04 (T03-B): Matriks segitiga atas diagonal [1,1,2] → det(A) = 2. Invers A⁻¹ baris 1 = [1, 0, -1] dan A⁻¹[3,3] = 0.5.",
+            }),
         }],
         breadcrumbs: vec![
             (56.0, 56.0),
@@ -668,11 +701,16 @@ pub fn build_levels() -> [LevelDef; 7] {
             name: "Subjek 05",
             kind: 5,
             max_hp: 165,
-            patrol_a: (15, 7),
-            patrol_b: (25, 7),
+            waypoints: vec![(14, 7), (25, 7), (25, 12), (17, 12), (17, 16), (10, 16), (10, 10), (14, 10)],
             speed: 0.72,
             fov_range: 94.0,
             fov_deg: 72.0,
+            clue: Some(EnemyClue {
+                id: "clue_sl6",
+                target_code: "T04-B",
+                rooms: &[9],
+                text: "Kode Segel Core Chamber (T04-B): SPL I (x+y=5, x-y=1) unik di (3, 2). SPL II kelipatan 2 ('tak hingga'), SPL III sejajar beda konstanta ('tidak konsisten').",
+            }),
         }],
         breadcrumbs: vec![
             (56.0, 56.0),
@@ -746,11 +784,11 @@ pub fn build_levels() -> [LevelDef; 7] {
             name: "Ilmuwan Gila",
             kind: 6,
             max_hp: 220,
-            patrol_a: (16, 7),
-            patrol_b: (23, 12),
+            waypoints: vec![(11, 7), (24, 7), (24, 13), (12, 13), (12, 11), (18, 11), (18, 7)],
             speed: 0.76,
             fov_range: 100.0,
             fov_deg: 78.0,
+            clue: None,
         }],
         breadcrumbs: vec![
             (56.0, 56.0),
@@ -767,6 +805,50 @@ pub fn build_levels() -> [LevelDef; 7] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::VecDeque;
+
+    fn bfs_reachable(lvl: &LevelDef, doors_unlocked: bool) -> [[bool; MAP_W]; MAP_H] {
+        let mut vis = [[false; MAP_W]; MAP_H];
+        let mut q = VecDeque::new();
+        vis[lvl.spawn_ty][lvl.spawn_tx] = true;
+        q.push_back((lvl.spawn_tx, lvl.spawn_ty));
+        while let Some((x, y)) = q.pop_front() {
+            for (dx, dy) in [(1isize, 0), (-1, 0), (0, 1), (0, -1)] {
+                let nx = x as isize + dx;
+                let ny = y as isize + dy;
+                if nx < 0 || ny < 0 || nx >= MAP_W as isize || ny >= MAP_H as isize {
+                    continue;
+                }
+                let (ux, uy) = (nx as usize, ny as usize);
+                if vis[uy][ux] {
+                    continue;
+                }
+                let t = lvl.tiles[uy][ux];
+                let passable = match t {
+                    TILE_WALL | TILE_TERMINAL => false,
+                    TILE_DOOR => doors_unlocked,
+                    _ => true,
+                };
+                if passable {
+                    vis[uy][ux] = true;
+                    q.push_back((ux, uy));
+                }
+            }
+        }
+        vis
+    }
+
+    fn adjacent_reachable(vis: &[[bool; MAP_W]; MAP_H], tx: usize, ty: usize) -> bool {
+        [(1isize, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(dx, dy)| {
+            let nx = tx as isize + dx;
+            let ny = ty as isize + dy;
+            nx >= 0
+                && ny >= 0
+                && nx < MAP_W as isize
+                && ny < MAP_H as isize
+                && vis[ny as usize][nx as usize]
+        })
+    }
 
     #[test]
     fn levels_spawns_and_pickups_are_walkable() {
@@ -780,11 +862,59 @@ mod tests {
                 );
             }
             for e in &lvl.enemies {
-                assert_ne!(lvl.tiles[e.patrol_a.1][e.patrol_a.0], TILE_WALL);
-                assert_ne!(lvl.tiles[e.patrol_b.1][e.patrol_b.0], TILE_WALL);
+                assert!(!e.waypoints.is_empty());
+                for &(wx, wy) in &e.waypoints {
+                    assert_ne!(lvl.tiles[wy][wx], TILE_WALL, "waypoint ({wx},{wy}) of {} in wall on SL-{}", e.id, lvl.level);
+                }
             }
             for d in &lvl.doors {
                 assert_eq!(lvl.tiles[d.ty][d.tx], TILE_DOOR);
+            }
+        }
+    }
+
+    #[test]
+    fn bfs_reachability_and_safe_door_isolation() {
+        for lvl in build_levels() {
+            let locked_vis = bfs_reachable(&lvl, false);
+            let unlocked_vis = bfs_reachable(&lvl, true);
+
+            // Semua terminal harus bisa dijangkau saat pintu terkunci maupun terbuka
+            for tm in &lvl.terminals {
+                assert!(
+                    adjacent_reachable(&locked_vis, tm.tx, tm.ty),
+                    "terminal {} on SL-{} must be reachable before doors unlock",
+                    tm.code, lvl.level
+                );
+            }
+
+            // Semua musuh (beserta seluruh waypoint roaming-nya) & pickup wajib terjangkau saat pintu terbuka
+            for e in &lvl.enemies {
+                for &(wx, wy) in &e.waypoints {
+                    assert!(
+                        unlocked_vis[wy][wx],
+                        "waypoint ({wx},{wy}) of enemy {} unreachable on SL-{}",
+                        e.id, lvl.level
+                    );
+                }
+            }
+            for p in &lvl.pickups {
+                assert!(
+                    unlocked_vis[p.ty][p.tx],
+                    "pickup {} unreachable on SL-{}",
+                    p.id, lvl.level
+                );
+            }
+
+            // Cek khusus ruang safe door (SL-2 Handgun cache & SL-3 Audio Log cache):
+            // Tidak boleh bisa diakses sebelum pintu dibuka!
+            if lvl.level == 2 {
+                assert!(!locked_vis[13][4], "SL-2 Handgun cache leaked past safe door!");
+                assert!(!locked_vis[14][2], "SL-2 cache ammo leaked past safe door!");
+            }
+            if lvl.level == 3 {
+                assert!(!locked_vis[14][5], "SL-3 Audio Log cache leaked past safe door!");
+                assert!(!locked_vis[15][2], "SL-3 cache battery leaked past safe door!");
             }
         }
     }
