@@ -10,6 +10,7 @@ export const gameengine_get_ui_snapshot_json: (a: number) => [number, number];
 export const gameengine_get_width: (a: number) => number;
 export const gameengine_import_state_json: (a: number, b: number, c: number) => number;
 export const gameengine_interact: (a: number) => [number, number];
+export const gameengine_load_sprite_atlas: (a: number, b: number, c: number, d: number, e: number) => number;
 export const gameengine_mark_puzzle_solved: (a: number, b: number) => void;
 export const gameengine_new: () => number;
 export const gameengine_reset_after_defeat: (a: number) => void;

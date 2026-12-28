@@ -700,10 +700,31 @@
       requestAnimationFrame(frame);
     }
 
+    // Muat atlas sprite Kroyte (PNG -> piksel RGBA) lalu kirim ke WASM.
+    // Kalau gagal, game tetap jalan dengan gambar kotak lama.
+    async function loadKroyteSprites(eng) {
+      try {
+        const img = new Image();
+        img.src = './assets/sprites/kroyte/kroyte_maze_atlas.png';
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth;
+        c.height = img.naturalHeight;
+        const sctx = c.getContext('2d', { willReadFrequently: true });
+        sctx.drawImage(img, 0, 0);
+        const px = sctx.getImageData(0, 0, c.width, c.height);
+        const ok = eng.load_sprite_atlas(new Uint8Array(px.data.buffer), c.width, c.height);
+        if (!ok) console.warn('Atlas sprite ditolak WASM (ukuran tidak cocok)');
+      } catch (e) {
+        console.warn('Atlas sprite gagal dimuat, pakai gambar lama:', e);
+      }
+    }
+
     async function boot() {
       const wasm = await init();
       wasmMem = wasm.memory;
       engine = new GameEngine();
+      await loadKroyteSprites(engine);
 
       // Mouse aim untuk senter
       canvas.addEventListener('mousemove', ev => {

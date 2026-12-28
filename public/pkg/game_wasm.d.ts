@@ -16,6 +16,10 @@ export class GameEngine {
      * Mengembalikan string JSON aksi agar UI membuka overlay jika perlu.
      */
     interact(): string;
+    /**
+     * Dipanggil dari JS setelah PNG atlas didekode ke RGBA (lebar*tinggi*4 byte).
+     */
+    load_sprite_atlas(rgba: Uint8Array | number[], w: number, h: number): boolean;
     mark_puzzle_solved(room: number): void;
     constructor();
     reset_after_defeat(): void;
@@ -46,6 +50,7 @@ export interface InitOutput {
     readonly gameengine_get_width: (a: number) => number;
     readonly gameengine_import_state_json: (a: number, b: number, c: number) => number;
     readonly gameengine_interact: (a: number) => [number, number];
+    readonly gameengine_load_sprite_atlas: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly gameengine_mark_puzzle_solved: (a: number, b: number) => void;
     readonly gameengine_new: () => number;
     readonly gameengine_reset_after_defeat: (a: number) => void;
