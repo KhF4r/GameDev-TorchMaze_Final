@@ -2,6 +2,7 @@ mod ai;
 mod combat;
 mod gfx;
 mod levels;
+mod sprites;
 mod linalg;
 pub mod matrix_lab;
 
@@ -91,6 +92,7 @@ struct UiSnapshot {
 #[wasm_bindgen]
 pub struct GameEngine {
     buffer: Vec<u8>,
+    sprites: Option<sprites::SpriteAtlas>,
     levels: [LevelDef; 7],
     current_level: u8,
     unlocked_level: u8,
@@ -135,6 +137,7 @@ impl GameEngine {
         let start_y = (levels[0].spawn_ty * TILE_SIZE) as f32;
         let mut engine = Self {
             buffer: vec![0; gfx::WIDTH * gfx::HEIGHT * 4],
+            sprites: None,
             levels,
             current_level: 1,
             unlocked_level: 1,
@@ -181,6 +184,15 @@ impl GameEngine {
 
     pub fn get_height(&self) -> usize {
         gfx::HEIGHT
+    }
+
+    /// Dipanggil dari JS setelah PNG atlas didekode ke RGBA (lebar*tinggi*4 byte).
+    pub fn load_sprite_atlas(&mut self, rgba: Vec<u8>, w: u32, h: u32) -> bool {
+        if w == 0 || h == 0 || rgba.len() != (w as usize) * (h as usize) * 4 {
+            return false;
+        }
+        self.sprites = Some(sprites::SpriteAtlas { rgba, w: w as usize, h: h as usize });
+        true
     }
 
     pub fn get_buffer_ptr(&self) -> *const u8 {
@@ -967,6 +979,7 @@ impl GameEngine {
             &self.collected_items,
             &self.enemies,
             &is_solid_tile,
+            self.sprites.as_ref(),
         );
     }
 }

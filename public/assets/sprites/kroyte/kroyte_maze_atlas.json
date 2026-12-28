@@ -1,0 +1,113 @@
+{
+ "image": "kroyte_maze_atlas.png",
+ "cell": [
+  32,
+  32
+ ],
+ "foot": [
+  16,
+  30
+ ],
+ "char_height_px": 24,
+ "scale": 0.1875,
+ "note": "Cahaya senter TIDAK ada di sprite: digambar mesin (kerucut 72-ray). Titik pijak = foot.",
+ "palette": [
+  "#16100e",
+  "#2d221c",
+  "#3f3a1c",
+  "#483533",
+  "#4f5f2f",
+  "#5e4543",
+  "#6a8240",
+  "#6f4f11",
+  "#8b684b",
+  "#996e0d",
+  "#a59189",
+  "#b8820c",
+  "#c69864",
+  "#cf960c",
+  "#e8aa0a",
+  "#ebc394",
+  "#f9c10f",
+  "#fffde4"
+ ],
+ "animations": {
+  "run_right": {
+   "row": 0,
+   "frames": 6,
+   "fps": 10,
+   "loop": true,
+   "direction": "right"
+  },
+  "run_left": {
+   "row": 1,
+   "frames": 5,
+   "fps": 10,
+   "loop": true,
+   "direction": "left"
+  },
+  "run_down": {
+   "row": 2,
+   "frames": 5,
+   "fps": 10,
+   "loop": true,
+   "direction": "down"
+  },
+  "run_up": {
+   "row": 3,
+   "frames": 5,
+   "fps": 10,
+   "loop": true,
+   "direction": "up"
+  },
+  "turn_right_to_left": {
+   "row": 4,
+   "frames": 7,
+   "fps": 12,
+   "loop": false,
+   "direction": "right->left"
+  },
+  "turn_left_to_right": {
+   "row": 5,
+   "frames": 5,
+   "fps": 12,
+   "loop": false,
+   "direction": "left->right"
+  },
+  "turn_down_to_up": {
+   "row": 6,
+   "frames": 4,
+   "fps": 10,
+   "loop": false,
+   "direction": "down->up"
+  },
+  "idle": {
+   "row": 7,
+   "frames": 4,
+   "fps": 4,
+   "loop": true,
+   "direction": "right"
+  },
+  "hurt": {
+   "row": 8,
+   "frames": 2,
+   "fps": 8,
+   "loop": false,
+   "direction": "right"
+  },
+  "die": {
+   "row": 9,
+   "frames": 3,
+   "fps": 5,
+   "loop": false,
+   "direction": "right"
+  },
+  "dust": {
+   "row": 10,
+   "frames": 5,
+   "fps": 14,
+   "loop": false,
+   "direction": "any"
+  }
+ }
+}

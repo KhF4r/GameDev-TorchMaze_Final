@@ -5,6 +5,7 @@ use crate::levels::{
     TILE_SIZE, TILE_TERMINAL, TILE_WALL,
 };
 use crate::linalg::Vec2;
+use crate::sprites::{self, SpriteAtlas};
 use std::f32::consts::TAU;
 
 pub const WIDTH: usize = 320;
@@ -113,6 +114,7 @@ pub fn render_explore(
     collected_ids: &[String],
     enemies: &[Enemy],
     is_solid_tile: &dyn Fn(usize, usize) -> bool,
+    sprite_atlas: Option<&SpriteAtlas>,
 ) {
     clear(buf, [8, 10, 14]);
     let pal = level.palette;
@@ -294,7 +296,7 @@ pub fn render_explore(
     // 5. Kroyte (top-down)
     let px = (player_pos.x + 8.0 - cam_x).round() as i32;
     let py = (player_pos.y + 8.0 - cam_y).round() as i32;
-    draw_player_topdown(buf, px, py, torch_dir, moving, tick);
+    draw_player(buf, px, py, torch_dir, moving, tick, sprite_atlas);
 
     // 6. Pencahayaan Senter Kerucut 72-ray + Radius Darurat Baterai
     if !debug_light {
@@ -447,6 +449,18 @@ fn apply_cone_lighting(
             buf[i + 1] = ((buf[i + 1] as f32) * warm_g).min(255.0) as u8;
             buf[i + 2] = ((buf[i + 2] as f32) * warm_b).min(255.0) as u8;
         }
+    }
+}
+
+/// Pakai sprite atlas kalau sudah dimuat; kalau belum/gagal, kembali ke gambar kotak lama.
+fn draw_player(buf: &mut [u8], cx: i32, cy: i32, dir: Vec2, moving: bool, tick: u32, atlas: Option<&SpriteAtlas>) {
+    match atlas {
+        Some(a) => {
+            fill_rect(buf, cx - 4, cy + 5, 8, 2, [14, 16, 22]); // bayangan di kaki
+            let (row, col, flip) = sprites::pick_frame(dir.x, dir.y, moving, tick);
+            a.blit(buf, row, col, cx, cy + 6, flip);
+        }
+        None => draw_player_topdown(buf, cx, cy, dir, moving, tick),
     }
 }
 

@@ -93,6 +93,21 @@ export class GameEngine {
         }
     }
     /**
+     * Dipanggil dari JS setelah PNG atlas didekode ke RGBA (lebar*tinggi*4 byte).
+     * @param {Uint8Array | number[]} rgba
+     * @param {number} w
+     * @param {number} h
+     * @returns {boolean}
+     */
+    load_sprite_atlas(rgba, w, h) {
+        const val2 = +w;
+        const val3 = +h;
+        const ptr0 = passArray8ToWasm0(rgba, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.gameengine_load_sprite_atlas(this.__wbg_ptr, ptr0, len0, val2, val3);
+        return ret !== 0;
+    }
+    /**
      * @param {number} room
      */
     mark_puzzle_solved(room) {
@@ -233,6 +248,13 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
+}
+
+function passArray8ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 1, 1) >>> 0;
+    getUint8ArrayMemory0().set(arg, ptr / 1);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
 }
 
 function passStringToWasm0(arg, malloc, realloc) {
