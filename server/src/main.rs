@@ -12,7 +12,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use lab::{audit_logs, lab_attempt};
+use lab::{audit_logs, clear_audit_logs, lab_attempt};
 use rand_core::{OsRng, RngCore};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -70,6 +70,8 @@ pub(crate) struct PlayerState {
     pub game_won: bool,
     pub defeated_enemies: Vec<String>,
     pub collected_items: Vec<String>,
+    #[serde(default)]
+    pub updated_at: String,
 }
 
 #[derive(Serialize)]
@@ -150,8 +152,10 @@ async fn main() {
     let app = Router::new()
         .route("/api/login", post(login_or_register).get(current_state))
         .route("/api/save", post(save_state))
+        .route("/api/reset-save", post(reset_save))
+        .route("/api/dev/save", post(dev_save_state))
         .route("/api/lab", post(lab_attempt))
-        .route("/api/audit-logs", get(audit_logs))
+        .route("/api/audit-logs", get(audit_logs).delete(clear_audit_logs))
         .fallback_service(ServeDir::new(&public_dir))
         .with_state(Arc::new(AppState {
             db: Mutex::new(conn),
@@ -205,7 +209,7 @@ fn read_state(conn: &Connection, user_id: i64) -> rusqlite::Result<PlayerState> 
                 puzzle_t01_done, puzzle_t03_done, puzzle_t04_done,
                 puzzle_t05_done, puzzle_t07_done, puzzle_t11_done,
                 puzzle_t01_sl4_done, puzzle_t03_sl5_done, puzzle_t04_sl6_done,
-                game_won, defeated_enemies_json, collected_items_json
+                game_won, defeated_enemies_json, collected_items_json, updated_at
          FROM player_saves WHERE user_id = ?1",
         [user_id],
         |row| {
@@ -238,6 +242,7 @@ fn read_state(conn: &Connection, user_id: i64) -> rusqlite::Result<PlayerState> 
                 game_won: row.get(21)?,
                 defeated_enemies: serde_json::from_str(&defeated_json).unwrap_or_default(),
                 collected_items: serde_json::from_str(&collected_json).unwrap_or_default(),
+                updated_at: row.get(24)?,
             })
         },
     )
@@ -419,6 +424,115 @@ async fn save_state(
                 req.active_weapon.min(1),
                 req.audio_log_sl3,
                 req.spotted_count,
+                req.game_won,
+                defeated_json,
+                collected_json,
+                user_id
+            ],
+        )
+        .map_err(internal_error)?;
+        let updated = read_state(&tx, user_id).map_err(internal_error)?;
+        tx.commit().map_err(internal_error)?;
+        Ok(StateResponse { state: updated })
+    })
+    .await
+    .map_err(internal_error)?
+    .map(Json)
+}
+
+async fn reset_save(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<StateResponse>, ApiError> {
+    let user_id = session_user(&state, &headers)?;
+    tokio::task::spawn_blocking(move || {
+        let mut conn = lock(&state.db)?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(internal_error)?;
+        tx.execute("DELETE FROM player_saves WHERE user_id = ?1", [user_id])
+            .map_err(internal_error)?;
+        tx.execute("INSERT INTO player_saves (user_id) VALUES (?1)", [user_id])
+            .map_err(internal_error)?;
+        let updated = read_state(&tx, user_id).map_err(internal_error)?;
+        tx.commit().map_err(internal_error)?;
+        Ok(StateResponse { state: updated })
+    })
+    .await
+    .map_err(internal_error)?
+    .map(Json)
+}
+
+async fn dev_save_state(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<PlayerState>,
+) -> Result<Json<StateResponse>, ApiError> {
+    let user_id = session_user(&state, &headers)?;
+    if !(1..=7).contains(&req.current_level)
+        || !(1..=7).contains(&req.unlocked_level)
+        || req.defeated_enemies.len() > 64
+        || req.collected_items.len() > 128
+    {
+        return Err(api_error(StatusCode::BAD_REQUEST, "Data dev save tidak valid."));
+    }
+    tokio::task::spawn_blocking(move || {
+        let mut conn = lock(&state.db)?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(internal_error)?;
+        let defeated_json = serde_json::to_string(&req.defeated_enemies).map_err(internal_error)?;
+        let collected_json = serde_json::to_string(&req.collected_items).map_err(internal_error)?;
+        tx.execute(
+            "UPDATE player_saves SET
+                current_level = ?1,
+                unlocked_level = ?2,
+                pos_x = ?3,
+                pos_y = ?4,
+                hp = ?5,
+                battery = ?6,
+                has_melee = ?7,
+                has_handgun = ?8,
+                ammo = ?9,
+                active_weapon = ?10,
+                audio_log_sl3 = ?11,
+                spotted_count = ?12,
+                puzzle_t01_done = ?13,
+                puzzle_t03_done = ?14,
+                puzzle_t04_done = ?15,
+                puzzle_t05_done = ?16,
+                puzzle_t07_done = ?17,
+                puzzle_t11_done = ?18,
+                puzzle_t01_sl4_done = ?19,
+                puzzle_t03_sl5_done = ?20,
+                puzzle_t04_sl6_done = ?21,
+                game_won = ?22,
+                defeated_enemies_json = ?23,
+                collected_items_json = ?24,
+                updated_at = CURRENT_TIMESTAMP
+             WHERE user_id = ?25",
+            params![
+                req.current_level,
+                req.unlocked_level.max(req.current_level),
+                req.pos_x,
+                req.pos_y,
+                req.hp.clamp(0, 100),
+                req.battery.clamp(0.0, 100.0),
+                req.has_melee,
+                req.has_handgun,
+                req.ammo.max(0),
+                req.active_weapon.min(1),
+                req.audio_log_sl3,
+                req.spotted_count,
+                req.puzzles_done[0],
+                req.puzzles_done[1],
+                req.puzzles_done[2],
+                req.puzzles_done[3],
+                req.puzzles_done[4],
+                req.puzzles_done[5],
+                req.puzzles_done[6],
+                req.puzzles_done[7],
+                req.puzzles_done[8],
                 req.game_won,
                 defeated_json,
                 collected_json,

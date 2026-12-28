@@ -12,6 +12,17 @@ export class GameEngine {
         wasm.__wbg_gameengine_free(ptr, 0);
     }
     /**
+     * @param {number} target
+     * @returns {boolean}
+     */
+    dev_jump_level(target) {
+        const ret = wasm.gameengine_dev_jump_level(this.__wbg_ptr, target);
+        return ret !== 0;
+    }
+    dev_unlock_all() {
+        wasm.gameengine_dev_unlock_all(this.__wbg_ptr);
+    }
+    /**
      * @returns {string}
      */
     export_state_json() {
@@ -42,6 +53,29 @@ export class GameEngine {
     get_height() {
         const ret = wasm.gameengine_get_height(this.__wbg_ptr);
         return ret >>> 0;
+    }
+    /**
+     * @param {number} level
+     * @returns {string}
+     */
+    get_level_preview_json(level) {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.gameengine_get_level_preview_json(this.__wbg_ptr, level);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
+     * @returns {boolean}
+     */
+    get_skip_cutscene() {
+        const ret = wasm.gameengine_get_skip_cutscene(this.__wbg_ptr);
+        return ret !== 0;
     }
     /**
      * @returns {string}
@@ -122,6 +156,9 @@ export class GameEngine {
     reset_after_defeat() {
         wasm.gameengine_reset_after_defeat(this.__wbg_ptr);
     }
+    reset_new_game() {
+        wasm.gameengine_reset_new_game(this.__wbg_ptr);
+    }
     /**
      * @param {number} weapon
      */
@@ -136,10 +173,28 @@ export class GameEngine {
         wasm.gameengine_set_aim_dir(this.__wbg_ptr, dx, dy);
     }
     /**
+     * @param {boolean} enabled
+     */
+    set_debug_light(enabled) {
+        wasm.gameengine_set_debug_light(this.__wbg_ptr, enabled);
+    }
+    /**
+     * @param {boolean} enabled
+     */
+    set_god_mode(enabled) {
+        wasm.gameengine_set_god_mode(this.__wbg_ptr, enabled);
+    }
+    /**
      * @param {number} mask
      */
     set_input(mask) {
         wasm.gameengine_set_input(this.__wbg_ptr, mask);
+    }
+    /**
+     * @param {boolean} enabled
+     */
+    set_skip_cutscene(enabled) {
+        wasm.gameengine_set_skip_cutscene(this.__wbg_ptr, enabled);
     }
     /**
      * @param {number} dt_sec

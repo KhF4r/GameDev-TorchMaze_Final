@@ -249,6 +249,95 @@
       text-align: left;
       word-break: break-all;
     }
+    .quest-card {
+      margin-top: 8px;
+      background: rgba(10, 14, 20, 0.76);
+      border: 1px solid rgba(242, 201, 76, 0.28);
+      border-radius: 8px;
+      padding: 7px 10px;
+      max-width: 265px;
+      font-size: 11px;
+      pointer-events: auto;
+    }
+    .quest-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: var(--accent);
+      font-weight: 700;
+      margin-bottom: 4px;
+      letter-spacing: 0.3px;
+    }
+    .quest-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+    .quest-list li { color: var(--text); display: flex; gap: 6px; align-items: flex-start; line-height: 1.3; }
+    .quest-list li.done { color: var(--ok); text-decoration: line-through; opacity: 0.78; }
+    .menu-grid { display: grid; grid-template-columns: 1fr 1.15fr; gap: 16px; align-items: stretch; }
+    @media (max-width: 680px) { .menu-grid { grid-template-columns: 1fr; } }
+    .menu-actions { display: grid; gap: 8px; align-content: start; }
+    .menu-btn {
+      width: 100%;
+      text-align: left;
+      padding: 10px 12px;
+      border-radius: 7px;
+      border: 1px solid #324056;
+      background: #121825;
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .menu-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+    .menu-btn.primary { background: var(--accent); color: #16140c; border-color: var(--accent); }
+    .menu-btn.primary:hover:not(:disabled) { filter: brightness(1.06); color: #16140c; }
+    .menu-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .preview-box {
+      background: #0b1019;
+      border: 1px solid #2a374c;
+      border-radius: 8px;
+      padding: 12px;
+      display: grid;
+      gap: 8px;
+      align-content: start;
+    }
+    .preview-box h3 { margin: 0; font-size: 13px; color: var(--cyan); }
+    .preview-canvas {
+      width: 100%;
+      aspect-ratio: 28 / 18;
+      background: #05070b;
+      border: 1px solid #253247;
+      border-radius: 4px;
+      image-rendering: pixelated;
+    }
+    .preview-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 11px; color: var(--muted); }
+    .preview-stats strong { color: var(--text); display: block; font-size: 12px; }
+    .inv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+    .inv-card {
+      background: #0e1420;
+      border: 1px solid #2b384e;
+      border-radius: 7px;
+      padding: 10px;
+      font-size: 12px;
+    }
+    .inv-card.owned { border-color: rgba(107, 232, 156, 0.45); }
+    .inv-card h4 { margin: 0 0 4px; font-size: 13px; color: var(--accent); }
+    .dev-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 0;
+      border-bottom: 1px solid #222d3f;
+      font-size: 13px;
+    }
+    .dev-row:last-child { border-bottom: none; }
+    select {
+      background: #0d121b;
+      color: var(--text);
+      border: 1px solid #35445c;
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 12px;
+    }
     .hidden { display: none !important; }
     .footer-hint {
       margin-top: 8px;
@@ -265,20 +354,30 @@
     <!-- HUD Overlay -->
     <div id="hud" class="hud hidden">
       <div class="hud-top">
-        <div class="stats-card">
-          <div class="bar-row">
-            <span style="width:32px">HP</span>
-            <div class="bar-track"><div id="hpBar" class="bar-fill hp-fill" style="width:100%"></div></div>
-            <span id="hpText" style="width:30px;text-align:right">100</span>
+        <div>
+          <div class="stats-card">
+            <div class="bar-row">
+              <span style="width:32px">HP</span>
+              <div class="bar-track"><div id="hpBar" class="bar-fill hp-fill" style="width:100%"></div></div>
+              <span id="hpText" style="width:30px;text-align:right">100</span>
+            </div>
+            <div class="bar-row">
+              <span style="width:32px">BAT</span>
+              <div class="bar-track"><div id="batBar" class="bar-fill bat-fill" style="width:100%"></div></div>
+              <span id="batText" style="width:30px;text-align:right">100%</span>
+            </div>
+            <div class="bar-row" style="font-size:10px;color:#8b9bb0;margin-top:4px;justify-content:space-between">
+              <span id="puzzleProgress">Terminal: 0/9</span>
+              <span id="spottedText">Terlihat: 0</span>
+            </div>
           </div>
-          <div class="bar-row">
-            <span style="width:32px">BAT</span>
-            <div class="bar-track"><div id="batBar" class="bar-fill bat-fill" style="width:100%"></div></div>
-            <span id="batText" style="width:30px;text-align:right">100%</span>
-          </div>
-          <div class="bar-row" style="font-size:10px;color:#8b9bb0;margin-top:4px;justify-content:space-between">
-            <span id="puzzleProgress">Terminal: 0/6</span>
-            <span id="spottedText">Terlihat: 0</span>
+
+          <div id="questCard" class="quest-card">
+            <div class="quest-header">
+              <span>Misi Lantai</span>
+              <button id="btnToggleQuest" class="btn-mini" style="padding:1px 6px;font-size:10px">[Q]</button>
+            </div>
+            <ul id="questList" class="quest-list"></ul>
           </div>
         </div>
 
@@ -286,11 +385,13 @@
           <div class="floor-badge">
             <strong id="floorTitle">SL-1: Transisi &amp; Penyimpanan</strong>
             <span id="combatHeader" class="hidden" style="color:#ff848c">COMBAT 1v1</span>
+            <span id="devBadge" class="hidden" style="color:#6be89c;font-size:10px;display:block">DEV MODE AKTIF</span>
           </div>
           <div class="top-actions">
+            <button id="btnInv" class="btn-mini">[I] Inventori</button>
             <button id="btnSave" class="btn-mini">Save</button>
-            <button id="btnAudit" class="btn-mini">Audit Log</button>
-            <button id="btnMute" class="btn-mini">Audio: ON</button>
+            <button id="btnDevHud" class="btn-mini hidden">[F9] Dev</button>
+            <button id="btnPause" class="btn-mini">[Esc] Pause</button>
           </div>
         </div>
       </div>
@@ -303,6 +404,7 @@
           <button id="slotMelee" class="slot active">[1] Melee</button>
           <button id="slotGun" class="slot">[2] Handgun (0)</button>
           <button id="slotTorch" class="slot on">[F] Senter ON</button>
+          <button id="slotInv" class="slot">[I] Tas</button>
           <span class="slot" style="cursor:default">[E] Interaksi</span>
         </div>
         <div id="combatHint" class="hotbar hidden">
@@ -312,6 +414,146 @@
           <span class="slot active">L/Shift Tangkis</span>
           <span class="slot active">Space Dash</span>
           <button id="btnFlee" class="slot">[Esc] Kabur</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Menu Modal (setelah Login) -->
+    <div id="mainMenuModal" class="modal-backdrop hidden">
+      <div class="modal" style="width:min(720px,100%)">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <div>
+            <h2 style="margin:0">TORCH MAZE — MAIN MENU</h2>
+            <p class="sub" style="margin:2px 0 0">Operator: <strong id="menuUsername" style="color:var(--cyan)">-</strong></p>
+          </div>
+          <button id="btnLogout" class="btn-mini">Ganti Akun</button>
+        </div>
+
+        <div class="menu-grid">
+          <div class="menu-actions">
+            <button id="btnContinue" class="menu-btn primary">Continue Game</button>
+            <button id="btnNewGame" class="menu-btn">Start New Game</button>
+            <button id="btnMenuSettings" class="menu-btn">Settings</button>
+            <button id="btnMenuDev" class="menu-btn" style="border-color:rgba(107,232,156,0.45);color:var(--ok)">Dev Mode [F9]</button>
+            <p id="menuStatus" class="status-msg"></p>
+          </div>
+
+          <div class="preview-box">
+            <h3>Resume Level Preview</h3>
+            <canvas id="previewCanvas" class="preview-canvas" width="140" height="90"></canvas>
+            <div id="previewLevelName" style="font-size:13px;font-weight:700;color:var(--accent)">SL-1</div>
+            <div class="preview-stats">
+              <div>HP / Baterai<strong id="prevVitals">100 HP · 100%</strong></div>
+              <div>Sisa Musuh (Lantai)<strong id="prevEnemies">1 / 1</strong></div>
+              <div>Terminal (Lantai / Total)<strong id="prevTerminals">0/1 · Total 0/9</strong></div>
+              <div>Senjata<strong id="prevWeapons">Tangan Kosong</strong></div>
+            </div>
+            <div id="prevUpdated" style="font-size:10px;color:var(--muted)">Terakhir disimpan: -</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pause Modal -->
+    <div id="pauseModal" class="modal-backdrop hidden">
+      <div class="modal" style="width:min(380px,100%)">
+        <h2>GAME PAUSED</h2>
+        <p class="sub">Permainan dijeda. Kembali ke Main Menu akan melakukan <strong>autosave</strong> otomatis.</p>
+        <div class="menu-actions">
+          <button id="btnPauseResume" class="menu-btn primary">Resume</button>
+          <button id="btnPauseSettings" class="menu-btn">Settings</button>
+          <button id="btnPauseDev" class="menu-btn" style="color:var(--ok)">Dev Mode</button>
+          <button id="btnPauseMainMenu" class="menu-btn" style="border-color:rgba(242,201,76,0.4)">Main Menu (Autosave)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settingsModal" class="modal-backdrop hidden">
+      <div class="modal" style="width:min(440px,100%)">
+        <h2>Settings</h2>
+        <p class="sub">Pengaturan audio, kontrol senter, dan tampilan alat bantu.</p>
+        <div class="dev-row">
+          <span>Audio Efek &amp; Ambient</span>
+          <button id="btnSetMute" class="btn">Audio: ON</button>
+        </div>
+        <div class="dev-row">
+          <span>Arah Senter Ikuti Mouse</span>
+          <input id="chkMouseAim" type="checkbox" checked />
+        </div>
+        <div class="dev-row">
+          <span>Tampilkan Tombol Dev di HUD</span>
+          <input id="chkShowDevHud" type="checkbox" />
+        </div>
+        <div class="btn-row">
+          <button id="btnSettingsClose" class="btn btn-primary">Selesai</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Inventory Modal -->
+    <div id="inventoryModal" class="modal-backdrop hidden">
+      <div class="modal" style="width:min(580px,100%)">
+        <h2>Inventori &amp; Perlengkapan</h2>
+        <p class="sub">Pilih senjata aktif, cek akses lantai, atau putar ulang rekaman clue.</p>
+        <div id="invContent" class="inv-grid"></div>
+        <div class="btn-row">
+          <button id="btnInvClose" class="btn btn-primary">Tutup [I]</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Dev Mode Modal -->
+    <div id="devModal" class="modal-backdrop hidden">
+      <div class="modal" style="width:min(580px,100%)">
+        <h2 style="color:var(--ok)">Developer Mode</h2>
+        <p class="sub">Alat uji cepat untuk navigasi level, cutscene hook, combat, cahaya, dan database save log.</p>
+
+        <div class="dev-row">
+          <span>1. Lompat / Unlock Level</span>
+          <div style="display:flex;gap:6px;align-items:center">
+            <select id="devLevelSelect">
+              <option value="1">SL-1: Transisi</option>
+              <option value="2">SL-2: Eksperimen</option>
+              <option value="3">SL-3: Arsip &amp; Cache</option>
+              <option value="4">SL-4: Subjek 03</option>
+              <option value="5">SL-5: Subjek 04</option>
+              <option value="6">SL-6: Subjek 05</option>
+              <option value="7">SL-7: Core Chamber</option>
+            </select>
+            <button id="btnDevJump" class="btn">Lompat</button>
+            <button id="btnDevUnlockAll" class="btn btn-primary">Unlock Semua</button>
+          </div>
+        </div>
+
+        <div class="dev-row">
+          <span>2. Skip Cutscene (Hook JS &amp; WASM)</span>
+          <input id="chkDevSkipCutscene" type="checkbox" />
+        </div>
+
+        <div class="dev-row">
+          <span>3. God Mode (Kebal + 1-Hit Kill)</span>
+          <input id="chkDevGodMode" type="checkbox" />
+        </div>
+
+        <div class="dev-row">
+          <span>4. Debug Cahaya (Terang Penuh)</span>
+          <input id="chkDevLight" type="checkbox" />
+        </div>
+
+        <div class="dev-row">
+          <span>5. Atur Save &amp; Audit Log (SQLite)</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+            <button id="btnDevForceSave" class="btn">Simpan Paksa</button>
+            <button id="btnDevViewAudit" class="btn">Audit Log</button>
+            <button id="btnDevClearAudit" class="btn" style="color:var(--danger)">Hapus Audit</button>
+            <button id="btnDevResetSave" class="btn" style="color:var(--danger)">Reset Save</button>
+          </div>
+        </div>
+
+        <div id="devStatus" class="status-msg"></div>
+        <div class="btn-row">
+          <button id="btnDevClose" class="btn btn-primary">Tutup [F9]</button>
         </div>
       </div>
     </div>
@@ -346,6 +588,7 @@
       <div class="modal">
         <h2 id="termTitle">Terminal</h2>
         <p id="termPrompt" class="sub"></p>
+        <div id="termClueBox" class="toast-pill hidden" style="margin-bottom:10px;border-left-color:var(--accent);color:#f6e498"></div>
         <div id="termFields" class="form-grid"></div>
         <div id="termStatus" class="status-msg"></div>
         <div class="btn-row">
@@ -407,7 +650,7 @@
     </div>
   </div>
   <div class="footer-hint">
-    Eksplorasi: WASD / Panah · Arahkan senter dengan mouse/gerak · F senter · E interaksi · P debug cahaya
+    Eksplorasi: WASD / Panah · F senter · E interaksi · I inventori · Q misi · Esc pause · F9 Dev Mode
   </div>
 
   <script type="module">
@@ -445,6 +688,18 @@
     let logTimer = null;
     let playerScreenX = 160;
     let playerScreenY = 90;
+    let currentUser = '';
+    let latestServerState = null;
+    let settingsReturnTo = null; // 'main' | 'pause'
+    let devReturnTo = null; // 'main' | 'pause' | 'game'
+    let mouseAimEnabled = true;
+    let questCollapsed = false;
+
+    // Hook publik untuk modul cutscene (Rasyad)
+    window.TorchMazeDev = {
+      skipCutscene: false,
+      shouldSkipCutscene: () => Boolean(window.TorchMazeDev.skipCutscene || (engine && engine.get_skip_cutscene())),
+    };
 
     const el = id => document.getElementById(id);
 
@@ -470,7 +725,222 @@
     }
 
     function applyServerState(state) {
+      latestServerState = state;
       engine.import_state_json(JSON.stringify(state));
+    }
+
+    function hasSavedProgress(state) {
+      if (!state) return false;
+      return state.current_level > 1
+        || state.unlocked_level > 1
+        || state.has_melee
+        || state.has_handgun
+        || state.audio_log_sl3
+        || state.spotted_count > 0
+        || (state.puzzles_done && state.puzzles_done.some(Boolean))
+        || (state.collected_items && state.collected_items.length > 0)
+        || (state.defeated_enemies && state.defeated_enemies.length > 0);
+    }
+
+    function renderLevelPreview(state) {
+      if (!engine || !state) return;
+      const lvl = state.current_level || 1;
+      const preview = JSON.parse(engine.get_level_preview_json(lvl));
+      const pCanvas = el('previewCanvas');
+      const pCtx = pCanvas.getContext('2d');
+      pCtx.fillStyle = '#070b12';
+      pCtx.fillRect(0, 0, pCanvas.width, pCanvas.height);
+
+      const cw = pCanvas.width / preview.width;
+      const ch = pCanvas.height / preview.height;
+      for (let y = 0; y < preview.height; y++) {
+        for (let x = 0; x < preview.width; x++) {
+          const t = preview.tiles[y * preview.width + x];
+          if (t === 1) pCtx.fillStyle = '#3c4c63';
+          else if (t === 2) pCtx.fillStyle = '#d9534f';
+          else if (t === 4) pCtx.fillStyle = '#f2c94c';
+          else if (t === 5) pCtx.fillStyle = '#67d8f0';
+          else if (t === 6) pCtx.fillStyle = '#6be89c';
+          else pCtx.fillStyle = '#141c28';
+          pCtx.fillRect(Math.floor(x * cw), Math.floor(y * ch), Math.ceil(cw), Math.ceil(ch));
+        }
+      }
+      // Posisi pemain pada preview
+      const px = (state.pos_x / 16) * cw;
+      const py = (state.pos_y / 16) * ch;
+      pCtx.fillStyle = '#ffe066';
+      pCtx.fillRect(Math.round(px) - 2, Math.round(py) - 2, 4, 4);
+
+      const totalSolved = (state.puzzles_done || []).filter(Boolean).length;
+      const weapons = [
+        state.has_melee ? 'Pipa Besi' : 'Tangan',
+        state.has_handgun ? `Handgun (${state.ammo || 0})` : null,
+      ].filter(Boolean).join(' + ');
+
+      el('previewLevelName').textContent = preview.name;
+      el('prevVitals').textContent = `${state.hp ?? 100} HP · ${Math.round(state.battery ?? 100)}%`;
+      el('prevEnemies').textContent = `${preview.remaining_enemies} / ${preview.total_enemies}`;
+      el('prevTerminals').textContent = `${preview.solved_terminals}/${preview.total_terminals} · Total ${totalSolved}/9`;
+      el('prevWeapons').textContent = weapons;
+      el('prevUpdated').textContent = `Terakhir disimpan: ${state.updated_at || 'Baru'}`;
+    }
+
+    function openMainMenu(state = latestServerState) {
+      if (state) applyServerState(state);
+      el('hud').classList.add('hidden');
+      el('pauseModal').classList.add('hidden');
+      el('gameOverModal').classList.add('hidden');
+      el('victoryModal').classList.add('hidden');
+      el('inventoryModal').classList.add('hidden');
+      el('menuUsername').textContent = currentUser || 'Operator';
+      const canContinue = hasSavedProgress(latestServerState);
+      el('btnContinue').disabled = !canContinue;
+      el('btnContinue').textContent = canContinue ? 'Continue Game (Lanjutkan)' : 'Continue Game (Belum ada progres)';
+      el('menuStatus').textContent = '';
+      renderLevelPreview(latestServerState);
+      el('mainMenuModal').classList.remove('hidden');
+      overlayOpen = true;
+      keys.clear();
+    }
+
+    function enterGameFromMenu() {
+      el('mainMenuModal').classList.add('hidden');
+      el('hud').classList.remove('hidden');
+      overlayOpen = false;
+      keys.clear();
+    }
+
+    function openPauseMenu() {
+      if (!engine || overlayOpen) return;
+      el('pauseModal').classList.remove('hidden');
+      overlayOpen = true;
+      keys.clear();
+    }
+
+    function closePauseMenu() {
+      el('pauseModal').classList.add('hidden');
+      overlayOpen = false;
+    }
+
+    function openSettings(returnTo) {
+      settingsReturnTo = returnTo;
+      if (returnTo === 'main') el('mainMenuModal').classList.add('hidden');
+      if (returnTo === 'pause') el('pauseModal').classList.add('hidden');
+      el('btnSetMute').textContent = sfx.muted ? 'Audio: OFF' : 'Audio: ON';
+      el('chkMouseAim').checked = mouseAimEnabled;
+      el('chkShowDevHud').checked = !el('btnDevHud').classList.contains('hidden');
+      el('settingsModal').classList.remove('hidden');
+      overlayOpen = true;
+    }
+
+    function openInventory() {
+      if (!engine) return;
+      const snap = JSON.parse(engine.get_ui_snapshot_json());
+      const wrap = el('invContent');
+      const keycards = [];
+      for (let lvl = 1; lvl <= 7; lvl++) {
+        keycards.push(lvl <= snap.unlocked_level ? `SL-${lvl} ✓` : `SL-${lvl} 🔒`);
+      }
+      wrap.innerHTML = `
+        <div class="inv-card ${snap.active_weapon === 0 ? 'owned' : ''}">
+          <h4>[1] Senjata Jarak Dekat</h4>
+          <div>${snap.has_melee ? 'Pipa Besi Laboratorium' : 'Tangan Kosong (cari Pipa di SL-1)'}</div>
+          <div class="btn-row" style="margin-top:8px">
+            <button id="invEquipMelee" class="btn ${snap.active_weapon === 0 ? 'btn-primary' : ''}">
+              ${snap.active_weapon === 0 ? 'Dipakai' : 'Pakai'}
+            </button>
+          </div>
+        </div>
+        <div class="inv-card ${snap.has_handgun ? 'owned' : ''}">
+          <h4>[2] Senjata Api</h4>
+          <div>${snap.has_handgun ? `Handgun · Sisa Ammo: <strong>${snap.ammo}</strong>` : 'Terkunci (Cache T03 di SL-2)'}</div>
+          <div class="btn-row" style="margin-top:8px">
+            <button id="invEquipGun" class="btn ${snap.active_weapon === 1 ? 'btn-primary' : ''}" ${snap.has_handgun ? '' : 'disabled'}>
+              ${snap.active_weapon === 1 ? 'Dipakai' : 'Pakai'}
+            </button>
+          </div>
+        </div>
+        <div class="inv-card owned">
+          <h4>Senter &amp; Vital</h4>
+          <div>HP: <strong>${snap.hp}/100</strong> · Baterai: <strong>${Math.round(snap.battery)}%</strong></div>
+          <div style="color:var(--muted);margin-top:4px">Baterai &amp; Medkit otomatis mengisi saat diambil.</div>
+          <div class="btn-row" style="margin-top:8px">
+            <button id="invToggleTorch" class="btn">${snap.torch_on ? 'Matikan Senter [F]' : 'Nyalakan Senter [F]'}</button>
+          </div>
+        </div>
+        <div class="inv-card ${snap.audio_log_sl3 ? 'owned' : ''}">
+          <h4>Akses Lift &amp; Audio Log</h4>
+          <div style="font-size:11px;color:var(--muted);margin-bottom:6px">${keycards.join(' · ')}</div>
+          <div>${snap.audio_log_sl3 ? 'Tape Audio Log: Subjek 06 (19 Mei)' : 'Belum menemukan Audio Log SL-3'}</div>
+          <div class="btn-row" style="margin-top:8px">
+            <button id="invPlayAudioLog" class="btn" ${snap.audio_log_sl3 ? '' : 'disabled'}>Putar Audio Log</button>
+          </div>
+        </div>
+        <div class="inv-card ${(snap.collected_clues || []).length ? 'owned' : ''}" style="grid-column:1/-1">
+          <h4>Clue Terminal (Drop Musuh)</h4>
+          ${(snap.collected_clues || []).length
+            ? snap.collected_clues.map(c => `<div style="margin-top:6px;padding:6px 8px;background:#0a0f18;border-left:2px solid var(--accent);border-radius:4px"><strong>SL-${c.level} (${c.target_code}):</strong> ${c.text}</div>`).join('')
+            : '<div style="color:var(--muted)">Kalahkan musuh di tiap lantai untuk mendapatkan clue jawaban terminal.</div>'}
+        </div>
+      `;
+      el('invEquipMelee').onclick = () => { engine.select_weapon(0); openInventory(); };
+      el('invEquipGun').onclick = () => { engine.select_weapon(1); openInventory(); };
+      el('invToggleTorch').onclick = () => { engine.toggle_torch(); openInventory(); };
+      el('invPlayAudioLog').onclick = () => {
+        el('inventoryModal').classList.add('hidden');
+        overlayOpen = false;
+        playAudioLog();
+      };
+      el('inventoryModal').classList.remove('hidden');
+      overlayOpen = true;
+      keys.clear();
+    }
+
+    function openDevMode(returnTo) {
+      if (!engine) return;
+      devReturnTo = returnTo;
+      if (returnTo === 'main') el('mainMenuModal').classList.add('hidden');
+      if (returnTo === 'pause') el('pauseModal').classList.add('hidden');
+      const snap = JSON.parse(engine.get_ui_snapshot_json());
+      el('devLevelSelect').value = String(snap.current_level);
+      el('chkDevSkipCutscene').checked = snap.skip_cutscene;
+      el('chkDevGodMode').checked = snap.god_mode;
+      el('chkDevLight').checked = snap.debug_light;
+      el('devStatus').textContent = '';
+      el('devModal').classList.remove('hidden');
+      overlayOpen = true;
+      keys.clear();
+    }
+
+    function closeDevMode() {
+      el('devModal').classList.add('hidden');
+      if (devReturnTo === 'main') {
+        openMainMenu(latestServerState);
+      } else if (devReturnTo === 'pause') {
+        el('pauseModal').classList.remove('hidden');
+      } else {
+        overlayOpen = false;
+      }
+      devReturnTo = null;
+    }
+
+    async function devPersistOverride(msg) {
+      try {
+        const payload = JSON.parse(engine.export_state_json());
+        const res = await fetch('/api/dev/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Gagal');
+        latestServerState = data.state;
+        el('devStatus').textContent = msg;
+        el('devStatus').className = 'status-msg status-ok';
+      } catch (e) {
+        el('devStatus').textContent = 'Gagal sinkronisasi ke SQLite.';
+        el('devStatus').className = 'status-msg status-err';
+      }
     }
 
     async function saveToServer(silent = false) {
@@ -483,6 +953,8 @@
           body: JSON.stringify(payload),
         });
         if (!res.ok) throw new Error('Gagal menyimpan');
+        const data = await res.json();
+        latestServerState = data.state;
         if (!silent) showToast('Progres tersimpan ke SQLite!');
       } catch (e) {
         if (!silent) showToast('Gagal menyimpan ke server.');
@@ -492,8 +964,12 @@
     function openTerminal(room) {
       activeRoom = room;
       const prob = JSON.parse(lab_problem(room));
+      const snap = JSON.parse(engine.get_ui_snapshot_json());
+      const clue = (snap.collected_clues || []).find(c => c.rooms.includes(room));
       el('termTitle').textContent = `[${prob.topic}] ${prob.title}`;
       el('termPrompt').textContent = prob.prompt;
+      el('termClueBox').textContent = clue ? `💡 Clue Musuh: ${clue.text}` : '';
+      el('termClueBox').classList.toggle('hidden', !clue);
       const wrap = el('termFields');
       wrap.innerHTML = '';
       prob.fields.forEach((f, idx) => {
@@ -650,6 +1126,16 @@
       el('slotTorch').classList.toggle('on', snap.torch_on && snap.battery > 0);
       el('slotTorch').textContent = snap.torch_on ? '[F] Senter ON' : '[F] Senter OFF';
 
+      // Quest list per sub-level
+      el('devBadge').classList.toggle('hidden', !(snap.god_mode || snap.debug_light || snap.skip_cutscene));
+      const qList = el('questList');
+      qList.classList.toggle('hidden', questCollapsed || isCombat);
+      if (!questCollapsed && !isCombat && Array.isArray(snap.quests)) {
+        qList.innerHTML = snap.quests
+          .map(q => `<li class="${q.done ? 'done' : ''}"><span>${q.done ? '✓' : '○'}</span><span>${q.text}</span></li>`)
+          .join('');
+      }
+
       showToast(snap.toast);
       el('promptPill').textContent = !isCombat && snap.prompt.label ? snap.prompt.label : '';
       el('promptPill').classList.toggle('hidden', isCombat || !snap.prompt.label);
@@ -728,7 +1214,7 @@
 
       // Mouse aim untuk senter
       canvas.addEventListener('mousemove', ev => {
-        if (!engine || overlayOpen) return;
+        if (!engine || overlayOpen || !mouseAimEnabled) return;
         const rect = canvas.getBoundingClientRect();
         const mx = ((ev.clientX - rect.left) / rect.width) * 320;
         const my = ((ev.clientY - rect.top) / rect.height) * 180;
@@ -736,27 +1222,69 @@
       });
 
       window.addEventListener('keydown', ev => {
+        if (ev.code === 'F9') {
+          ev.preventDefault();
+          if (!el('loginModal').classList.contains('hidden')) return;
+          if (!el('devModal').classList.contains('hidden')) {
+            closeDevMode();
+          } else {
+            const ret = !el('mainMenuModal').classList.contains('hidden')
+              ? 'main'
+              : !el('pauseModal').classList.contains('hidden')
+                ? 'pause'
+                : 'game';
+            openDevMode(ret);
+          }
+          return;
+        }
+
         if (overlayOpen) {
           if (ev.code === 'Escape') {
+            if (!el('devModal').classList.contains('hidden')) { closeDevMode(); return; }
+            if (!el('inventoryModal').classList.contains('hidden')) {
+              el('inventoryModal').classList.add('hidden');
+              overlayOpen = false;
+              return;
+            }
+            if (!el('settingsModal').classList.contains('hidden')) {
+              el('btnSettingsClose').click();
+              return;
+            }
+            if (!el('pauseModal').classList.contains('hidden')) { closePauseMenu(); return; }
             el('terminalModal').classList.add('hidden');
             el('elevatorModal').classList.add('hidden');
             el('auditModal').classList.add('hidden');
-            if (el('loginModal').classList.contains('hidden') && el('gameOverModal').classList.contains('hidden')) {
+            if (
+              el('loginModal').classList.contains('hidden') &&
+              el('mainMenuModal').classList.contains('hidden') &&
+              el('gameOverModal').classList.contains('hidden') &&
+              el('victoryModal').classList.contains('hidden')
+            ) {
               overlayOpen = false;
             }
+          } else if ((ev.code === 'KeyI' || ev.code === 'Tab') && !el('inventoryModal').classList.contains('hidden')) {
+            ev.preventDefault();
+            el('inventoryModal').classList.add('hidden');
+            overlayOpen = false;
           }
           return;
         }
         sfx.unlock();
         keys.add(ev.code);
-        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(ev.code)) {
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(ev.code)) {
           ev.preventDefault();
         }
         if (ev.code === 'KeyF') engine.toggle_torch();
         if (ev.code === 'KeyP') engine.toggle_debug_light();
+        if (ev.code === 'KeyQ') questCollapsed = !questCollapsed;
+        if (ev.code === 'KeyI' || ev.code === 'Tab') openInventory();
         if (ev.code === 'Digit1') engine.select_weapon(0);
         if (ev.code === 'Digit2') engine.select_weapon(1);
-        if (ev.code === 'Escape') engine.flee_combat();
+        if (ev.code === 'Escape') {
+          const snap = JSON.parse(engine.get_ui_snapshot_json());
+          if (snap.mode === 1) engine.flee_combat();
+          else openPauseMenu();
+        }
         if (ev.code === 'KeyE') {
           const res = engine.interact();
           if (res) {
@@ -775,6 +1303,17 @@
 
       window.addEventListener('keyup', ev => keys.delete(ev.code));
 
+      // Cek sesi login aktif saat reload
+      try {
+        const res = await fetch('/api/login');
+        if (res.ok) {
+          const data = await res.json();
+          currentUser = el('username').value.trim() || 'Operator';
+          el('loginModal').classList.add('hidden');
+          openMainMenu(data.state);
+        }
+      } catch {}
+
       el('btnLogin').onclick = async () => {
         sfx.unlock();
         const username = el('username').value.trim();
@@ -792,20 +1331,145 @@
             el('loginStatus').className = 'status-msg status-err';
             return;
           }
-          applyServerState(data.state);
+          currentUser = username;
           el('loginModal').classList.add('hidden');
-          el('hud').classList.remove('hidden');
-          overlayOpen = false;
+          openMainMenu(data.state);
         } catch {
           el('loginStatus').textContent = 'Server belum aktif.';
           el('loginStatus').className = 'status-msg status-err';
         }
       };
 
+      // Main Menu wiring
+      el('btnContinue').onclick = () => {
+        sfx.unlock();
+        if (latestServerState) applyServerState(latestServerState);
+        enterGameFromMenu();
+      };
+      el('btnNewGame').onclick = async () => {
+        sfx.unlock();
+        if (hasSavedProgress(latestServerState) && !confirm('Mulai game baru? Progres tersimpan akan direset ke SL-1.')) {
+          return;
+        }
+        el('menuStatus').textContent = 'Mereset progres...';
+        try {
+          const res = await fetch('/api/reset-save', { method: 'POST' });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Gagal reset');
+          engine.reset_new_game();
+          applyServerState(data.state);
+          enterGameFromMenu();
+        } catch {
+          el('menuStatus').textContent = 'Gagal memulai game baru.';
+          el('menuStatus').className = 'status-msg status-err';
+        }
+      };
+      el('btnMenuSettings').onclick = () => openSettings('main');
+      el('btnMenuDev').onclick = () => openDevMode('main');
+      el('btnLogout').onclick = () => {
+        el('mainMenuModal').classList.add('hidden');
+        el('loginModal').classList.remove('hidden');
+        el('loginStatus').textContent = '';
+        overlayOpen = true;
+      };
+
+      // Pause & Settings wiring
+      el('btnPause').onclick = openPauseMenu;
+      el('btnPauseResume').onclick = closePauseMenu;
+      el('btnPauseSettings').onclick = () => openSettings('pause');
+      el('btnPauseDev').onclick = () => openDevMode('pause');
+      el('btnPauseMainMenu').onclick = async () => {
+        await saveToServer(true);
+        openMainMenu(latestServerState);
+      };
+      el('btnSetMute').onclick = () => {
+        sfx.muted = !sfx.muted;
+        el('btnSetMute').textContent = sfx.muted ? 'Audio: OFF' : 'Audio: ON';
+      };
+      el('chkMouseAim').onchange = ev => { mouseAimEnabled = ev.target.checked; };
+      el('chkShowDevHud').onchange = ev => {
+        el('btnDevHud').classList.toggle('hidden', !ev.target.checked);
+      };
+      el('btnSettingsClose').onclick = () => {
+        el('settingsModal').classList.add('hidden');
+        if (settingsReturnTo === 'main') el('mainMenuModal').classList.remove('hidden');
+        else if (settingsReturnTo === 'pause') el('pauseModal').classList.remove('hidden');
+        else overlayOpen = false;
+        settingsReturnTo = null;
+      };
+
+      // Inventory & Quest wiring
+      el('btnInv').onclick = openInventory;
+      el('slotInv').onclick = openInventory;
+      el('btnInvClose').onclick = () => { el('inventoryModal').classList.add('hidden'); overlayOpen = false; };
+      el('btnToggleQuest').onclick = () => { questCollapsed = !questCollapsed; };
+
+      // Dev Mode wiring
+      el('btnDevHud').onclick = () => openDevMode('game');
+      el('btnDevClose').onclick = closeDevMode;
+      el('btnDevJump').onclick = async () => {
+        const lvl = Number(el('devLevelSelect').value);
+        engine.dev_jump_level(lvl);
+        await devPersistOverride(`Melompat ke SL-${lvl} & tersimpan ke SQLite.`);
+        closeDevMode();
+        if (el('mainMenuModal').classList.contains('hidden')) {
+          el('hud').classList.remove('hidden');
+          overlayOpen = false;
+        } else {
+          enterGameFromMenu();
+        }
+      };
+      el('btnDevUnlockAll').onclick = async () => {
+        engine.dev_unlock_all();
+        await devPersistOverride('Semua SL-1..SL-7 & senjata dibuka + tersimpan.');
+      };
+      el('chkDevSkipCutscene').onchange = ev => {
+        const on = ev.target.checked;
+        engine.set_skip_cutscene(on);
+        window.TorchMazeDev.skipCutscene = on;
+        window.dispatchEvent(new CustomEvent('torchmaze:dev-skip-cutscene', { detail: { skip: on } }));
+        el('devStatus').textContent = on ? 'Skip Cutscene aktif.' : 'Skip Cutscene nonaktif.';
+        el('devStatus').className = 'status-msg status-ok';
+      };
+      el('chkDevGodMode').onchange = ev => {
+        engine.set_god_mode(ev.target.checked);
+        el('devStatus').textContent = ev.target.checked ? 'God Mode & 1-Hit Kill aktif.' : 'God Mode nonaktif.';
+        el('devStatus').className = 'status-msg status-ok';
+      };
+      el('chkDevLight').onchange = ev => {
+        engine.set_debug_light(ev.target.checked);
+        el('devStatus').textContent = ev.target.checked ? 'Debug Cahaya aktif.' : 'Debug Cahaya nonaktif.';
+        el('devStatus').className = 'status-msg status-ok';
+      };
+      el('btnDevForceSave').onclick = () => devPersistOverride('Dev save berhasil ditulis ke SQLite.');
+      el('btnDevViewAudit').onclick = () => {
+        el('devModal').classList.add('hidden');
+        openAuditLogs();
+      };
+      el('btnDevClearAudit').onclick = async () => {
+        if (!confirm('Hapus semua spl_audit_logs untuk akun ini?')) return;
+        const res = await fetch('/api/audit-logs', { method: 'DELETE' });
+        if (res.ok) {
+          const d = await res.json();
+          el('devStatus').textContent = `Audit log dibersihkan (${d.deleted} baris dihapus).`;
+          el('devStatus').className = 'status-msg status-ok';
+        }
+      };
+      el('btnDevResetSave').onclick = async () => {
+        if (!confirm('Reset seluruh save akun ini ke awal SL-1?')) return;
+        const res = await fetch('/api/reset-save', { method: 'POST' });
+        if (res.ok) {
+          const d = await res.json();
+          engine.reset_new_game();
+          applyServerState(d.state);
+          el('devStatus').textContent = 'Save direset ke SL-1 awal.';
+          el('devStatus').className = 'status-msg status-ok';
+        }
+      };
+
       el('btnTermSubmit').onclick = submitTerminal;
       el('btnTermClose').onclick = closeTerminal;
       el('btnLiftClose').onclick = () => { el('elevatorModal').classList.add('hidden'); overlayOpen = false; };
-      el('btnAudit').onclick = openAuditLogs;
       el('btnAuditClose').onclick = () => { el('auditModal').classList.add('hidden'); overlayOpen = false; };
       el('btnSave').onclick = () => saveToServer(false);
       el('btnFlee').onclick = () => engine.flee_combat();
@@ -821,10 +1485,6 @@
         engine.reset_after_defeat();
         el('victoryModal').classList.add('hidden');
         overlayOpen = false;
-      };
-      el('btnMute').onclick = () => {
-        sfx.muted = !sfx.muted;
-        el('btnMute').textContent = sfx.muted ? 'Audio: OFF' : 'Audio: ON';
       };
 
       requestAnimationFrame(frame);

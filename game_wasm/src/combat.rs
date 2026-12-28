@@ -167,6 +167,7 @@ impl CombatState {
         dash_pressed: bool,
         active_weapon: u8,
         has_melee: bool,
+        god_mode: bool,
         ammo: &mut i32,
         sfx: &mut Vec<&'static str>,
     ) -> CombatOutcome {
@@ -274,7 +275,8 @@ impl CombatState {
                 let dist = Vec2::new(self.enemy_x - self.player_x, 0.0).norm();
                 if dist <= reach {
                     let stat = self.compute_attack_vector(WEAPON_MELEE, has_melee, self.player_heavy);
-                    self.damage_enemy(stat[0].round() as i32, stat[1] as f32, stat[2] as f32, sfx);
+                    let dmg = if god_mode { self.enemy_max_hp.max(999) } else { stat[0].round() as i32 };
+                    self.damage_enemy(dmg, stat[1] as f32, stat[2] as f32, sfx);
                 }
             }
         }
@@ -292,7 +294,8 @@ impl CombatState {
             p.pos.x < 330.0
         });
         for (dmg, stagger, kb) in hit_events {
-            self.damage_enemy(dmg, stagger, kb, sfx);
+            let final_dmg = if god_mode { self.enemy_max_hp.max(999) } else { dmg };
+            self.damage_enemy(final_dmg, stagger, kb, sfx);
         }
 
         // Boss SL-7 (Ilmuwan Gila): Adaptive Regeneration saat tidak sedang stagger
@@ -322,10 +325,10 @@ impl CombatState {
                     self.enemy_hit_done = true;
                     if dist.abs() <= 46.0 {
                         let base_dmg = 10 + (self.enemy_kind as i32) * 4;
-                        let actual_dmg = if self.player_blocking {
-                            (base_dmg as f32 * 0.3).round() as i32
-                        } else if self.player_dash_timer > 0.08 {
+                        let actual_dmg = if god_mode || self.player_dash_timer > 0.08 {
                             0
+                        } else if self.player_blocking {
+                            (base_dmg as f32 * 0.3).round() as i32
                         } else {
                             base_dmg
                         };

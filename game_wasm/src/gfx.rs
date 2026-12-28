@@ -112,6 +112,7 @@ pub fn render_explore(
     moving: bool,
     puzzles_done: [bool; 9],
     collected_ids: &[String],
+    dropped_clues: &[(String, f32, f32)],
     enemies: &[Enemy],
     is_solid_tile: &dyn Fn(usize, usize) -> bool,
     sprite_atlas: Option<&SpriteAtlas>,
@@ -283,6 +284,19 @@ pub fn render_explore(
         }
     }
 
+    // 3b. Drop Clue Terminal dari musuh yang dikalahkan
+    for (_cid, cx, cy) in dropped_clues {
+        let bob = if (tick / 14) % 2 == 0 { 0 } else { -1 };
+        let sx = (*cx + 8.0 - cam_x).round() as i32;
+        let sy = (*cy + 8.0 - cam_y).round() as i32 + bob;
+        fill_rect(buf, sx - 4, sy - 5, 8, 10, [246, 228, 152]);
+        fill_rect(buf, sx - 3, sy - 3, 6, 1, [90, 74, 42]);
+        fill_rect(buf, sx - 3, sy - 1, 5, 1, [90, 74, 42]);
+        fill_rect(buf, sx - 3, sy + 1, 4, 1, [90, 74, 42]);
+        let glint = if (tick / 10) % 2 == 0 { [104, 232, 255] } else { [255, 240, 120] };
+        put_px(buf, sx + 2, sy - 4, glint);
+    }
+
     // 4. Musuh (Patrol Guard / Subjek 01 / Subjek 02)
     for e in enemies {
         if e.defeated {
@@ -338,7 +352,15 @@ pub fn render_explore(
         }
     }
 
-    // 8. Sinyal glow halus di terminal yang belum selesai (bisa terlihat tipis dalam gelap)
+    // 8. Sinyal glow halus di terminal yang belum selesai & drop clue
+    for (_cid, cx, cy) in dropped_clues {
+        if (tick / 14) % 2 == 0 {
+            let sx = (*cx + 8.0 - cam_x).round() as i32;
+            let sy = (*cy + 8.0 - cam_y).round() as i32;
+            blend_px(buf, sx, sy, [255, 224, 110], 0.7);
+            blend_px(buf, sx + 1, sy, [104, 232, 255], 0.55);
+        }
+    }
     for tm in &level.terminals {
         if !puzzles_done[(tm.room - 1) as usize] && (tick / 18) % 2 == 0 {
             let tx = (tm.tx * TILE_SIZE + 8) as i32 - cam_x.round() as i32;
