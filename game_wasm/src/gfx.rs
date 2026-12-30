@@ -281,6 +281,18 @@ pub fn render_explore(
                 fill_rect(buf, sx - 1, sy - 3, 2, 6, [220, 56, 68]);
                 fill_rect(buf, sx - 3, sy - 1, 6, 2, [220, 56, 68]);
             }
+            PickupKind::Map => {
+                // Peta lipat cetak biru laboratorium dengan pin emas
+                fill_rect(buf, sx - 5, sy - 4, 10, 8, [26, 56, 82]);
+                fill_rect(buf, sx - 4, sy - 3, 3, 6, [72, 178, 224]);
+                fill_rect(buf, sx - 1, sy - 2, 2, 6, [44, 128, 176]);
+                fill_rect(buf, sx + 1, sy - 3, 3, 6, [92, 208, 246]);
+                // Garis rute & penanda target di peta
+                put_px(buf, sx - 3, sy - 1, [255, 224, 102]);
+                put_px(buf, sx - 2, sy, [255, 224, 102]);
+                put_px(buf, sx, sy, [255, 224, 102]);
+                put_px(buf, sx + 2, sy - 1, [255, 110, 96]);
+            }
         }
     }
 
@@ -352,7 +364,16 @@ pub fn render_explore(
         }
     }
 
-    // 8. Sinyal glow halus di terminal yang belum selesai & drop clue
+    // 8. Sinyal glow halus di terminal yang belum selesai, item peta, & drop clue
+    for p in &level.pickups {
+        if p.kind == PickupKind::Map && !collected_ids.iter().any(|id| id == p.id) && (tick / 16) % 2 == 0 {
+            let mx = (p.tx * TILE_SIZE + 8) as i32 - cam_x.round() as i32;
+            let my = (p.ty * TILE_SIZE + 8) as i32 - cam_y.round() as i32;
+            blend_px(buf, mx, my, [104, 228, 255], 0.65);
+            blend_px(buf, mx - 1, my, [255, 224, 102], 0.4);
+            blend_px(buf, mx + 1, my, [255, 224, 102], 0.4);
+        }
+    }
     for (_cid, cx, cy) in dropped_clues {
         if (tick / 14) % 2 == 0 {
             let sx = (*cx + 8.0 - cam_x).round() as i32;
