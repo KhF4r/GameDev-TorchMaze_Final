@@ -22,6 +22,9 @@ export class GameEngine {
     dev_unlock_all() {
         wasm.gameengine_dev_unlock_all(this.__wbg_ptr);
     }
+    dev_unlock_all_maps() {
+        wasm.gameengine_dev_unlock_all_maps(this.__wbg_ptr);
+    }
     /**
      * @returns {string}
      */
@@ -63,6 +66,21 @@ export class GameEngine {
         let deferred1_1;
         try {
             const ret = wasm.gameengine_get_level_preview_json(this.__wbg_ptr, level);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
+     * @returns {string}
+     */
+    get_map_state_json() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.gameengine_get_map_state_json(this.__wbg_ptr);
             deferred1_0 = ret[0];
             deferred1_1 = ret[1];
             return getStringFromWasm0(ret[0], ret[1]);

@@ -84,6 +84,81 @@ struct LevelPreview {
 }
 
 #[derive(Serialize)]
+struct MapDoor {
+    tx: usize,
+    ty: usize,
+    locked: bool,
+}
+
+#[derive(Serialize)]
+struct MapTerminal {
+    tx: usize,
+    ty: usize,
+    code: String,
+    solved: bool,
+}
+
+#[derive(Serialize)]
+struct MapPickup {
+    tx: usize,
+    ty: usize,
+    kind: &'static str,
+}
+
+#[derive(Serialize)]
+struct MapClue {
+    x: f32,
+    y: f32,
+}
+
+#[derive(Serialize)]
+struct MapEnemy {
+    x: f32,
+    y: f32,
+    dx: f32,
+    dy: f32,
+    kind: u8,
+    alert: u8, // 0=Patrol, 1=Warning, 2=Chase, 3=Search
+    moving: bool,
+}
+
+#[derive(Serialize)]
+struct MapPlayer {
+    x: f32,
+    y: f32,
+    vx: f32,
+    vy: f32,
+    move_dx: f32,
+    move_dy: f32,
+    torch_dx: f32,
+    torch_dy: f32,
+    torch_on: bool,
+    torch_fov_deg: f32,
+    torch_range: f32,
+    battery: f32,
+    screen_x: f32,
+    screen_y: f32,
+}
+
+#[derive(Serialize)]
+struct MapSnapshot {
+    mode: u8,
+    level: u8,
+    level_name: String,
+    has_map: bool,
+    width: usize,
+    height: usize,
+    tile_size: usize,
+    tiles: Vec<u8>,
+    doors: Vec<MapDoor>,
+    terminals: Vec<MapTerminal>,
+    pickups: Vec<MapPickup>,
+    clues: Vec<MapClue>,
+    enemies: Vec<MapEnemy>,
+    player: MapPlayer,
+}
+
+#[derive(Serialize)]
 struct UiPrompt {
     kind: &'static str, // "", "elevator", "terminal", "pickup", "enemy", "crest"
     label: String,
@@ -122,6 +197,7 @@ struct UiSnapshot {
     combat_outcome: u8, // 0 ongoing, 1 victory, 2 defeat, 3 fled
     toast: String,
     game_won: bool,
+    has_map: bool,
     player_screen_x: f32,
     player_screen_y: f32,
 }
@@ -136,6 +212,7 @@ pub struct GameEngine {
     mode: u8,
     player_pos: Vec2,
     player_vel: Vec2,
+    last_move_dir: Vec2,
     torch_dir: Vec2,
     torch_on: bool,
     debug_light: bool,
@@ -184,6 +261,7 @@ impl GameEngine {
             mode: MODE_EXPLORE,
             player_pos: Vec2::new(start_x, start_y),
             player_vel: Vec2::zero(),
+            last_move_dir: Vec2::new(1.0, 0.0),
             torch_dir: Vec2::new(1.0, 0.0),
             torch_on: true,
             debug_light: false,
@@ -305,6 +383,18 @@ impl GameEngine {
         self.travel_to_level(target)
     }
 
+    pub fn dev_unlock_all_maps(&mut self) {
+        for lvl in &self.levels {
+            for p in &lvl.pickups {
+                if p.kind == PickupKind::Map && !self.collected_items.iter().any(|id| id == p.id) {
+                    self.collected_items.push(p.id.to_string());
+                }
+            }
+        }
+        self.set_toast("DEV: Semua Peta Sub-Level (SL-1..SL-7) dibuka.");
+        self.sfx_queue.push("pickup");
+    }
+
     pub fn reset_new_game(&mut self) {
         let start_x = (self.levels[0].spawn_tx * TILE_SIZE) as f32;
         let start_y = (self.levels[0].spawn_ty * TILE_SIZE) as f32;
@@ -313,6 +403,7 @@ impl GameEngine {
         self.mode = MODE_EXPLORE;
         self.player_pos = Vec2::new(start_x, start_y);
         self.player_vel = Vec2::zero();
+        self.last_move_dir = Vec2::new(1.0, 0.0);
         self.torch_dir = Vec2::new(1.0, 0.0);
         self.torch_on = true;
         self.hp = 100;
@@ -524,6 +615,10 @@ impl GameEngine {
                     self.set_toast(&format!("Medkit +{} HP digunakan.", amount));
                     self.sfx_queue.push("pickup");
                 }
+                PickupKind::Map => {
+                    self.set_toast("Peta lantai ditemukan! Minimap aktif — tahan [M] untuk peta besar.");
+                    self.sfx_queue.push("pickup");
+                }
             }
             return r#"{"action":"pickup"}"#.to_string();
         }
@@ -686,10 +781,116 @@ impl GameEngine {
             combat_outcome: self.combat_outcome_last,
             toast: self.toast.clone(),
             game_won: self.game_won,
+            has_map: self.has_current_map(),
             player_screen_x: self.player_pos.x + 8.0 - self.cam_x,
             player_screen_y: self.player_pos.y + 8.0 - self.cam_y,
         };
         serde_json::to_string(&snap).expect("serializable ui snapshot")
+    }
+
+    pub fn get_map_state_json(&self) -> String {
+        let lvl = &self.levels[(self.current_level - 1) as usize];
+        let mut tiles = Vec::with_capacity(MAP_W * MAP_H);
+        for row in &lvl.tiles {
+            tiles.extend_from_slice(row);
+        }
+        let doors = lvl
+            .doors
+            .iter()
+            .map(|d| MapDoor {
+                tx: d.tx,
+                ty: d.ty,
+                locked: !self.puzzles_done[(d.required_puzzle_room - 1) as usize],
+            })
+            .collect();
+        let terminals = lvl
+            .terminals
+            .iter()
+            .map(|tm| MapTerminal {
+                tx: tm.tx,
+                ty: tm.ty,
+                code: tm.code.to_string(),
+                solved: self.puzzles_done[(tm.room - 1) as usize],
+            })
+            .collect();
+        let pickups = lvl
+            .pickups
+            .iter()
+            .filter(|p| !self.collected_items.iter().any(|id| id == p.id))
+            .map(|p| MapPickup {
+                tx: p.tx,
+                ty: p.ty,
+                kind: match p.kind {
+                    PickupKind::Battery => "battery",
+                    PickupKind::MeleePipe => "melee",
+                    PickupKind::Handgun => "handgun",
+                    PickupKind::Ammo => "ammo",
+                    PickupKind::AudioLogSl3 => "audio_log",
+                    PickupKind::Medkit => "medkit",
+                    PickupKind::Map => "map",
+                },
+            })
+            .collect();
+        let clues = self
+            .dropped_clues
+            .iter()
+            .map(|(_, x, y)| MapClue {
+                x: *x + 8.0,
+                y: *y + 8.0,
+            })
+            .collect();
+        let enemies = self
+            .enemies
+            .iter()
+            .filter(|e| !e.defeated)
+            .map(|e| MapEnemy {
+                x: e.pos.x + 8.0,
+                y: e.pos.y + 8.0,
+                dx: e.dir.x,
+                dy: e.dir.y,
+                kind: e.kind,
+                alert: match e.alert_state {
+                    EnemyAlertState::Patrol => 0,
+                    EnemyAlertState::Warning => 1,
+                    EnemyAlertState::Chase => 2,
+                    EnemyAlertState::Search => 3,
+                },
+                moving: e.pause_timer <= 0.0 && e.alert_state != EnemyAlertState::Warning,
+            })
+            .collect();
+        let pc = self.player_center();
+        let snap = MapSnapshot {
+            mode: self.mode,
+            level: self.current_level,
+            level_name: lvl.name.to_string(),
+            has_map: self.has_current_map(),
+            width: MAP_W,
+            height: MAP_H,
+            tile_size: TILE_SIZE,
+            tiles,
+            doors,
+            terminals,
+            pickups,
+            clues,
+            enemies,
+            player: MapPlayer {
+                x: pc.x,
+                y: pc.y,
+                vx: self.player_vel.x,
+                vy: self.player_vel.y,
+                move_dx: self.last_move_dir.x,
+                move_dy: self.last_move_dir.y,
+                torch_dx: self.torch_dir.x,
+                torch_dy: self.torch_dir.y,
+                torch_on: self.torch_on,
+                torch_fov_deg: gfx::TORCH_FOV_DEG,
+                torch_range: gfx::TORCH_RANGE,
+                battery: self.battery,
+                screen_x: pc.x - self.cam_x,
+                screen_y: pc.y - self.cam_y,
+            },
+        };
+        serde_json::to_string(&snap).expect("serializable map snapshot")
     }
 
     pub fn export_state_json(&self) -> String {
@@ -760,6 +961,20 @@ impl GameEngine {
 
     fn player_center(&self) -> Vec2 {
         Vec2::new(self.player_pos.x + 8.0, self.player_pos.y + 8.0)
+    }
+
+    fn has_current_map(&self) -> bool {
+        let lvl = &self.levels[(self.current_level - 1) as usize];
+        let mut found_map_def = false;
+        for p in &lvl.pickups {
+            if p.kind == PickupKind::Map {
+                found_map_def = true;
+                if self.collected_items.iter().any(|id| id == p.id) {
+                    return true;
+                }
+            }
+        }
+        !found_map_def
     }
 
     fn spawn_level_enemies(&mut self) {
@@ -846,6 +1061,7 @@ impl GameEngine {
             || self.is_solid_px(max_x, max_y)
     }
 
+    #[allow(dead_code)]
     fn line_clear(&self, a: Vec2, b: Vec2) -> bool {
         let d = b.sub(a);
         let steps = (d.norm() / 4.0).ceil().max(1.0) as i32;
@@ -928,7 +1144,9 @@ impl GameEngine {
         self.player_pos = next;
 
         if input.norm() > 0.1 {
-            self.torch_dir = input.normalize();
+            let dir = input.normalize();
+            self.last_move_dir = dir;
+            self.torch_dir = dir;
         }
 
         // Update AI musuh
@@ -1156,6 +1374,7 @@ impl GameEngine {
                     PickupKind::Ammo => "[E] Ambil Ammo",
                     PickupKind::AudioLogSl3 => "[E] Putar Audio Log",
                     PickupKind::Medkit => "[E] Ambil Medkit (+HP)",
+                    PickupKind::Map => "[E] Ambil Peta Lantai",
                 };
                 return UiPrompt {
                     kind: "pickup",
@@ -1651,5 +1870,40 @@ mod panel_tests {
         assert!(res.contains("pickup"));
         assert!(eng.dropped_clues.is_empty());
         assert!(!eng.collect_clue_infos().is_empty());
+    }
+
+    #[test]
+    fn map_item_required_per_sublevel_and_updates_dynamically() {
+        let mut eng = GameEngine::new();
+        // Awal SL-1: belum punya map
+        let snap1: serde_json::Value = serde_json::from_str(&eng.get_map_state_json()).unwrap();
+        assert_eq!(snap1["has_map"], false);
+        assert_eq!(snap1["level"], 1);
+        assert_eq!(snap1["tiles"].as_array().unwrap().len(), MAP_W * MAP_H);
+
+        // Ambil item Map SL-1 di (9, 3)
+        eng.player_pos = Vec2::new((9 * TILE_SIZE) as f32, (3 * TILE_SIZE) as f32);
+        let res = eng.interact();
+        assert!(res.contains("pickup"));
+        let snap2: serde_json::Value = serde_json::from_str(&eng.get_map_state_json()).unwrap();
+        assert_eq!(snap2["has_map"], true);
+        // Item map sudah tidak ada di daftar pickups
+        assert!(!snap2["pickups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["kind"] == "map"));
+
+        // Pindah ke SL-2: harus mencari map SL-2 lagi
+        eng.dev_jump_level(2);
+        let snap3: serde_json::Value = serde_json::from_str(&eng.get_map_state_json()).unwrap();
+        assert_eq!(snap3["level"], 2);
+        assert_eq!(snap3["has_map"], false);
+        assert_eq!(snap3["doors"][0]["locked"], true);
+
+        // Saat puzzle T03 selesai, pintu SL-2 di map state langsung berubah dinamis jadi terbuka
+        eng.mark_puzzle_solved(2);
+        let snap4: serde_json::Value = serde_json::from_str(&eng.get_map_state_json()).unwrap();
+        assert_eq!(snap4["doors"][0]["locked"], false);
     }
 }

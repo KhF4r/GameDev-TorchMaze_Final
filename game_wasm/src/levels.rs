@@ -23,6 +23,7 @@ pub enum PickupKind {
     Ammo,
     AudioLogSl3,
     Medkit,
+    Map,
 }
 
 #[derive(Clone, Debug)]
@@ -162,6 +163,13 @@ pub fn build_levels() -> [LevelDef; 7] {
         doors: vec![],
         pickups: vec![
             PickupDef {
+                id: "sl1_map",
+                kind: PickupKind::Map,
+                tx: 9,
+                ty: 3,
+                amount: 1,
+            },
+            PickupDef {
                 id: "sl1_bat_1",
                 kind: PickupKind::Battery,
                 tx: 3,
@@ -262,6 +270,13 @@ pub fn build_levels() -> [LevelDef; 7] {
             required_puzzle_room: 2, // Cache Handgun dibuka oleh T03
         }],
         pickups: vec![
+            PickupDef {
+                id: "sl2_map",
+                kind: PickupKind::Map,
+                tx: 8,
+                ty: 6,
+                amount: 1,
+            },
             PickupDef {
                 id: "sl2_handgun",
                 kind: PickupKind::Handgun,
@@ -383,6 +398,13 @@ pub fn build_levels() -> [LevelDef; 7] {
         }],
         pickups: vec![
             PickupDef {
+                id: "sl3_map",
+                kind: PickupKind::Map,
+                tx: 8,
+                ty: 5,
+                amount: 1,
+            },
+            PickupDef {
                 id: "sl3_audio_log",
                 kind: PickupKind::AudioLogSl3,
                 tx: 5,
@@ -477,6 +499,13 @@ pub fn build_levels() -> [LevelDef; 7] {
         }],
         doors: vec![],
         pickups: vec![
+            PickupDef {
+                id: "sl4_map",
+                kind: PickupKind::Map,
+                tx: 8,
+                ty: 6,
+                amount: 1,
+            },
             PickupDef {
                 id: "sl4_bat_1",
                 kind: PickupKind::Battery,
@@ -573,6 +602,13 @@ pub fn build_levels() -> [LevelDef; 7] {
         doors: vec![],
         pickups: vec![
             PickupDef {
+                id: "sl5_map",
+                kind: PickupKind::Map,
+                tx: 8,
+                ty: 3,
+                amount: 1,
+            },
+            PickupDef {
                 id: "sl5_bat_1",
                 kind: PickupKind::Battery,
                 tx: 2,
@@ -668,6 +704,13 @@ pub fn build_levels() -> [LevelDef; 7] {
         doors: vec![],
         pickups: vec![
             PickupDef {
+                id: "sl6_map",
+                kind: PickupKind::Map,
+                tx: 8,
+                ty: 6,
+                amount: 1,
+            },
+            PickupDef {
                 id: "sl6_bat_1",
                 kind: PickupKind::Battery,
                 tx: 3,
@@ -757,6 +800,13 @@ pub fn build_levels() -> [LevelDef; 7] {
         terminals: vec![],
         doors: vec![],
         pickups: vec![
+            PickupDef {
+                id: "sl7_map",
+                kind: PickupKind::Map,
+                tx: 8,
+                ty: 6,
+                amount: 1,
+            },
             PickupDef {
                 id: "sl7_bat_1",
                 kind: PickupKind::Battery,
@@ -904,7 +954,19 @@ mod tests {
                     "pickup {} unreachable on SL-{}",
                     p.id, lvl.level
                 );
+                if p.kind == PickupKind::Map {
+                    assert!(
+                        locked_vis[p.ty][p.tx],
+                        "map item {} must be reachable before doors unlock on SL-{}",
+                        p.id, lvl.level
+                    );
+                }
             }
+            assert!(
+                lvl.pickups.iter().any(|p| p.kind == PickupKind::Map),
+                "SL-{} must contain a Map pickup",
+                lvl.level
+            );
 
             // Cek khusus ruang safe door (SL-2 Handgun cache & SL-3 Audio Log cache):
             // Tidak boleh bisa diakses sebelum pintu dibuka!

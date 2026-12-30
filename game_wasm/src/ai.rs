@@ -14,6 +14,7 @@ pub struct Enemy {
     pub id: &'static str,
     pub name: &'static str,
     pub kind: u8,
+    #[allow(dead_code)]
     pub max_hp: i32,
     pub hp: i32,
     pub pos: Vec2,

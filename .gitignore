@@ -1,0 +1,11 @@
+# Rust build artifacts
+target/
+**/target/
+
+# SQLite temporary files
+server/game.db-shm
+server/game.db-wal
+
+# OS / Editor noise
+.DS_Store
+Thumbs.db

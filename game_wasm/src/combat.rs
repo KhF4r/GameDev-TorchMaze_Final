@@ -13,6 +13,7 @@ pub enum CombatOutcome {
     Ongoing,
     Victory,
     Defeat,
+    #[allow(dead_code)]
     Fled,
 }
 

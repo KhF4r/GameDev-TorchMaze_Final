@@ -6,11 +6,13 @@ export class GameEngine {
     [Symbol.dispose](): void;
     dev_jump_level(target: number): boolean;
     dev_unlock_all(): void;
+    dev_unlock_all_maps(): void;
     export_state_json(): string;
     flee_combat(): void;
     get_buffer_ptr(): number;
     get_height(): number;
     get_level_preview_json(level: number): string;
+    get_map_state_json(): string;
     get_skip_cutscene(): boolean;
     get_ui_snapshot_json(): string;
     get_width(): number;
@@ -52,11 +54,13 @@ export interface InitOutput {
     readonly __wbg_gameengine_free: (a: number, b: number) => void;
     readonly gameengine_dev_jump_level: (a: number, b: number) => number;
     readonly gameengine_dev_unlock_all: (a: number) => void;
+    readonly gameengine_dev_unlock_all_maps: (a: number) => void;
     readonly gameengine_export_state_json: (a: number) => [number, number];
     readonly gameengine_flee_combat: (a: number) => void;
     readonly gameengine_get_buffer_ptr: (a: number) => number;
     readonly gameengine_get_height: (a: number) => number;
     readonly gameengine_get_level_preview_json: (a: number, b: number) => [number, number];
+    readonly gameengine_get_map_state_json: (a: number) => [number, number];
     readonly gameengine_get_skip_cutscene: (a: number) => number;
     readonly gameengine_get_ui_snapshot_json: (a: number) => [number, number];
     readonly gameengine_get_width: (a: number) => number;
