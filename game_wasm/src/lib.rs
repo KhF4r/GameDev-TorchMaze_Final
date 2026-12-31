@@ -22,6 +22,11 @@ pub const MODE_COMBAT: u8 = 1;
 pub const MODE_GAME_OVER: u8 = 2;
 pub const MODE_VICTORY: u8 = 3;
 
+// Senter menyapu otomatis saat pemain diam
+const SWEEP_DELAY: f32 = 0.9; // detik diam sebelum mulai menyapu
+const SWEEP_PERIOD: f32 = 3.6; // detik per siklus naik-turun
+const SWEEP_AMPLITUDE: f32 = 0.62; // radian (~35 derajat) ke atas/bawah
+
 const INPUT_UP: u16 = 1 << 0;
 const INPUT_DOWN: u16 = 1 << 1;
 const INPUT_LEFT: u16 = 1 << 2;
@@ -206,6 +211,7 @@ struct UiSnapshot {
 pub struct GameEngine {
     buffer: Vec<u8>,
     sprites: Option<sprites::SpriteAtlas>,
+    hero_overlay: bool,
     levels: [LevelDef; 7],
     current_level: u8,
     unlocked_level: u8,
@@ -214,6 +220,11 @@ pub struct GameEngine {
     player_vel: Vec2,
     last_move_dir: Vec2,
     torch_dir: Vec2,
+    moving: bool,
+    idle_time: f32,
+    sweeping: bool,
+    sweep_t: f32,
+    sweep_base: Vec2,
     torch_on: bool,
     debug_light: bool,
     god_mode: bool,
@@ -255,6 +266,7 @@ impl GameEngine {
         let mut engine = Self {
             buffer: vec![0; gfx::WIDTH * gfx::HEIGHT * 4],
             sprites: None,
+            hero_overlay: false,
             levels,
             current_level: 1,
             unlocked_level: 1,
@@ -263,6 +275,11 @@ impl GameEngine {
             player_vel: Vec2::zero(),
             last_move_dir: Vec2::new(1.0, 0.0),
             torch_dir: Vec2::new(1.0, 0.0),
+            moving: false,
+            idle_time: 0.0,
+            sweeping: false,
+            sweep_t: 0.0,
+            sweep_base: Vec2::new(1.0, 0.0),
             torch_on: true,
             debug_light: false,
             god_mode: false,
@@ -316,6 +333,11 @@ impl GameEngine {
         true
     }
 
+    /// true = sprite pemain digambar oleh lapisan HD di JS, jadi mesin tidak menggambar pemain.
+    pub fn set_hero_overlay(&mut self, on: bool) {
+        self.hero_overlay = on;
+    }
+
     pub fn get_buffer_ptr(&self) -> *const u8 {
         self.buffer.as_ptr()
     }
@@ -328,6 +350,8 @@ impl GameEngine {
         let d = Vec2::new(dx, dy).normalize();
         if d.norm() > 0.1 {
             self.torch_dir = d;
+            self.idle_time = 0.0; // pemain membidik manual -> hentikan sapuan otomatis
+            self.sweeping = false;
         }
     }
 
@@ -405,6 +429,11 @@ impl GameEngine {
         self.player_vel = Vec2::zero();
         self.last_move_dir = Vec2::new(1.0, 0.0);
         self.torch_dir = Vec2::new(1.0, 0.0);
+        self.moving = false;
+        self.idle_time = 0.0;
+        self.sweeping = false;
+        self.sweep_t = 0.0;
+        self.sweep_base = self.torch_dir;
         self.torch_on = true;
         self.hp = 100;
         self.battery = 100.0;
@@ -533,6 +562,11 @@ impl GameEngine {
         };
         self.player_pos = Vec2::new((spawn_tx * TILE_SIZE) as f32, (spawn_ty * TILE_SIZE) as f32);
         self.player_vel = Vec2::zero();
+        self.moving = false;
+        self.idle_time = 0.0;
+        self.sweeping = false;
+        self.sweep_t = 0.0;
+        self.sweep_base = self.torch_dir;
         self.mode = MODE_EXPLORE;
         self.combat = None;
         self.spawn_level_enemies();
@@ -696,6 +730,12 @@ impl GameEngine {
     pub fn reset_after_defeat(&mut self) {
         let lvl = &self.levels[(self.current_level - 1) as usize];
         self.player_pos = Vec2::new((lvl.spawn_tx * TILE_SIZE) as f32, (lvl.spawn_ty * TILE_SIZE) as f32);
+        self.player_vel = Vec2::zero();
+        self.moving = false;
+        self.idle_time = 0.0;
+        self.sweeping = false;
+        self.sweep_t = 0.0;
+        self.sweep_base = self.torch_dir;
         self.hp = 100;
         self.battery = self.battery.max(50.0);
         self.mode = MODE_EXPLORE;
@@ -740,6 +780,74 @@ impl GameEngine {
         let s = serde_json::to_string(&self.sfx_queue).unwrap_or_else(|_| "[]".to_string());
         self.sfx_queue.clear();
         s
+    }
+
+    /// Data dunia yang STATIS per level (peta, palet, terminal, pintu, pickup) untuk renderer HD-2D. Panggil saat level berganti.
+    pub fn get_world_static_json(&self) -> String {
+        let lvl = &self.levels[(self.current_level - 1) as usize];
+        let tiles: Vec<u8> = lvl.tiles.iter().flat_map(|r| r.iter().copied()).collect();
+        let pal = &lvl.palette;
+        serde_json::json!({
+            "level": lvl.level,
+            "name": lvl.name,
+            "w": MAP_W, "h": MAP_H, "tile": TILE_SIZE,
+            "tiles": tiles,
+            "palette": { "floor_a": pal.floor_a, "floor_b": pal.floor_b, "wall_top": pal.wall_top, "wall_face": pal.wall_face, "accent": pal.accent },
+            "terminals": lvl.terminals.iter().map(|t| serde_json::json!({"room": t.room, "tx": t.tx, "ty": t.ty})).collect::<Vec<_>>(),
+            "doors": lvl.doors.iter().map(|d| serde_json::json!({"tx": d.tx, "ty": d.ty, "room": d.required_puzzle_room})).collect::<Vec<_>>(),
+            "pickups": lvl.pickups.iter().map(|p| serde_json::json!({"id": p.id, "kind": format!("{:?}", p.kind), "tx": p.tx, "ty": p.ty})).collect::<Vec<_>>(),
+            "breadcrumbs": lvl.breadcrumbs.iter().map(|b| [b.0, b.1]).collect::<Vec<_>>(),
+        })
+        .to_string()
+    }
+
+    /// Data dunia yang berubah tiap frame (pemain, senter, musuh, pintu terbuka, pickup terambil, drop clue).
+    pub fn get_world_dynamic_json(&self) -> String {
+        let face = if self.sweeping { self.sweep_base } else { self.torch_dir };
+        serde_json::json!({
+            "mode": self.mode,
+            "level": self.current_level,
+            "tick": self.tick,
+            "debug_light": self.debug_light,
+            "player": {
+                "x": self.player_pos.x + 8.0, "y": self.player_pos.y + 8.0,
+                "vx": self.player_vel.x, "vy": self.player_vel.y,
+                "moving": self.moving, "face": [face.x, face.y], "aim": [self.torch_dir.x, self.torch_dir.y],
+                "sweeping": self.sweeping, "torch_on": self.torch_on && self.battery > 0.0, "battery": self.battery,
+            },
+            "enemies": self.enemies.iter().map(|e| serde_json::json!({
+                "id": e.id, "kind": e.kind, "x": e.pos.x + 8.0, "y": e.pos.y + 8.0,
+                "dir": [e.dir.x, e.dir.y], "hp": e.hp, "max_hp": e.max_hp,
+                "alert": format!("{:?}", e.alert_state), "alert_level": e.alert_level, "defeated": e.defeated,
+            })).collect::<Vec<_>>(),
+            "collected": self.collected_items,
+            "dropped_clues": self.dropped_clues.iter().map(|(id, x, y)| serde_json::json!({
+                "id": id, "x": *x + 8.0, "y": *y + 8.0,
+            })).collect::<Vec<_>>(),
+            "puzzles_done": self.puzzles_done,
+        })
+        .to_string()
+    }
+
+    /// Data ringan per-frame untuk lapisan sprite HD (posisi layar logis 320x180, arah, status gerak).
+    pub fn get_player_view_json(&self) -> String {
+        let face = if self.sweeping { self.sweep_base } else { self.torch_dir };
+        serde_json::json!({
+            "mode": self.mode,
+            "x": self.player_pos.x + 8.0,
+            "y": self.player_pos.y + 8.0,
+            "sx": self.player_pos.x + 8.0 - self.cam_x,
+            "sy": self.player_pos.y + 8.0 - self.cam_y,
+            "vx": self.player_vel.x,
+            "vy": self.player_vel.y,
+            "moving": self.moving,
+            "face": [face.x, face.y],
+            "aim": [self.torch_dir.x, self.torch_dir.y],
+            "sweeping": self.sweeping,
+            "torch_on": self.torch_on && self.battery > 0.0,
+            "tick": self.tick,
+        })
+        .to_string()
     }
 
     pub fn get_ui_snapshot_json(&self) -> String {
@@ -938,6 +1046,12 @@ impl GameEngine {
         self.game_won = s.game_won;
         self.defeated_enemies = s.defeated_enemies;
         self.collected_items = s.collected_items;
+        self.player_vel = Vec2::zero();
+        self.moving = false;
+        self.idle_time = 0.0;
+        self.sweeping = false;
+        self.sweep_t = 0.0;
+        self.sweep_base = self.torch_dir;
         self.mode = MODE_EXPLORE;
         self.combat = None;
         self.spawn_level_enemies();
@@ -1143,10 +1257,28 @@ impl GameEngine {
         }
         self.player_pos = next;
 
-        if input.norm() > 0.1 {
+        self.moving = input.norm() > 0.1;
+        if self.moving {
             let dir = input.normalize();
             self.last_move_dir = dir;
             self.torch_dir = dir;
+            self.idle_time = 0.0;
+            self.sweeping = false;
+        } else {
+            // Diam: setelah jeda singkat, senter menyapu naik-turun (sinus +-SWEEP_AMPLITUDE rad) di sekitar arah terakhir
+            self.idle_time += dt;
+            if self.idle_time > SWEEP_DELAY {
+                if !self.sweeping {
+                    self.sweeping = true;
+                    self.sweep_t = 0.0;
+                    self.sweep_base = self.torch_dir;
+                }
+                self.sweep_t += dt;
+                let a = (self.sweep_t * std::f32::consts::TAU / SWEEP_PERIOD).sin() * SWEEP_AMPLITUDE;
+                let (c, sn) = (a.cos(), a.sin());
+                let b = self.sweep_base;
+                self.torch_dir = Vec2::new(b.x * c - b.y * sn, b.x * sn + b.y * c);
+            }
         }
 
         // Update AI musuh
@@ -1495,6 +1627,7 @@ impl GameEngine {
             &self.enemies,
             &is_solid_tile,
             self.sprites.as_ref(),
+            !self.hero_overlay,
         );
     }
 }
@@ -1905,5 +2038,36 @@ mod panel_tests {
         eng.mark_puzzle_solved(2);
         let snap4: serde_json::Value = serde_json::from_str(&eng.get_map_state_json()).unwrap();
         assert_eq!(snap4["doors"][0]["locked"], false);
+    }
+
+    #[test]
+    fn hd_overlay_world_getters_and_idle_sweep_work() {
+        let mut eng = GameEngine::new();
+        eng.set_hero_overlay(true);
+        let static_val: serde_json::Value = serde_json::from_str(&eng.get_world_static_json()).unwrap();
+        assert_eq!(static_val["level"], 1);
+        assert_eq!(static_val["tiles"].as_array().unwrap().len(), MAP_W * MAP_H);
+
+        let dyn_val: serde_json::Value = serde_json::from_str(&eng.get_world_dynamic_json()).unwrap();
+        assert_eq!(dyn_val["mode"], MODE_EXPLORE);
+        assert_eq!(dyn_val["debug_light"], false);
+        assert!(dyn_val["dropped_clues"].is_array());
+
+        let view0: serde_json::Value = serde_json::from_str(&eng.get_player_view_json()).unwrap();
+        assert_eq!(view0["sweeping"], false);
+
+        // Diam lebih dari SWEEP_DELAY -> senter mulai menyapu otomatis
+        for _ in 0..30 {
+            eng.step(0.05);
+        }
+        let view1: serde_json::Value = serde_json::from_str(&eng.get_player_view_json()).unwrap();
+        assert_eq!(view1["sweeping"], true);
+        let aim_y = view1["aim"][1].as_f64().unwrap();
+        assert!(aim_y.abs() > 0.05, "senter harus menyapu saat diam");
+
+        // Membidik manual menghentikan sapuan otomatis
+        eng.set_aim_dir(0.0, 1.0);
+        let view2: serde_json::Value = serde_json::from_str(&eng.get_player_view_json()).unwrap();
+        assert_eq!(view2["sweeping"], false);
     }
 }

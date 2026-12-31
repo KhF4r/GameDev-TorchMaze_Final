@@ -13,9 +13,21 @@ export class GameEngine {
     get_height(): number;
     get_level_preview_json(level: number): string;
     get_map_state_json(): string;
+    /**
+     * Data ringan per-frame untuk lapisan sprite HD (posisi layar logis 320x180, arah, status gerak).
+     */
+    get_player_view_json(): string;
     get_skip_cutscene(): boolean;
     get_ui_snapshot_json(): string;
     get_width(): number;
+    /**
+     * Data dunia yang berubah tiap frame (pemain, senter, musuh, pintu terbuka, pickup terambil, drop clue).
+     */
+    get_world_dynamic_json(): string;
+    /**
+     * Data dunia yang STATIS per level (peta, palet, terminal, pintu, pickup) untuk renderer HD-2D. Panggil saat level berganti.
+     */
+    get_world_static_json(): string;
     import_state_json(json: string): boolean;
     /**
      * Aksi tombol `E`: pickup / terminal / lift.
@@ -34,6 +46,10 @@ export class GameEngine {
     set_aim_dir(dx: number, dy: number): void;
     set_debug_light(enabled: boolean): void;
     set_god_mode(enabled: boolean): void;
+    /**
+     * true = sprite pemain digambar oleh lapisan HD di JS, jadi mesin tidak menggambar pemain.
+     */
+    set_hero_overlay(on: boolean): void;
     set_input(mask: number): void;
     set_skip_cutscene(enabled: boolean): void;
     step(dt_sec: number): void;
@@ -61,9 +77,12 @@ export interface InitOutput {
     readonly gameengine_get_height: (a: number) => number;
     readonly gameengine_get_level_preview_json: (a: number, b: number) => [number, number];
     readonly gameengine_get_map_state_json: (a: number) => [number, number];
+    readonly gameengine_get_player_view_json: (a: number) => [number, number];
     readonly gameengine_get_skip_cutscene: (a: number) => number;
     readonly gameengine_get_ui_snapshot_json: (a: number) => [number, number];
     readonly gameengine_get_width: (a: number) => number;
+    readonly gameengine_get_world_dynamic_json: (a: number) => [number, number];
+    readonly gameengine_get_world_static_json: (a: number) => [number, number];
     readonly gameengine_import_state_json: (a: number, b: number, c: number) => number;
     readonly gameengine_interact: (a: number) => [number, number];
     readonly gameengine_load_sprite_atlas: (a: number, b: number, c: number, d: number, e: number) => number;
@@ -75,6 +94,7 @@ export interface InitOutput {
     readonly gameengine_set_aim_dir: (a: number, b: number, c: number) => void;
     readonly gameengine_set_debug_light: (a: number, b: number) => void;
     readonly gameengine_set_god_mode: (a: number, b: number) => void;
+    readonly gameengine_set_hero_overlay: (a: number, b: number) => void;
     readonly gameengine_set_input: (a: number, b: number) => void;
     readonly gameengine_set_skip_cutscene: (a: number, b: number) => void;
     readonly gameengine_step: (a: number, b: number) => void;

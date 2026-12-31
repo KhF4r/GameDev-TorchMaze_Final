@@ -89,6 +89,22 @@ export class GameEngine {
         }
     }
     /**
+     * Data ringan per-frame untuk lapisan sprite HD (posisi layar logis 320x180, arah, status gerak).
+     * @returns {string}
+     */
+    get_player_view_json() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.gameengine_get_player_view_json(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
      * @returns {boolean}
      */
     get_skip_cutscene() {
@@ -116,6 +132,38 @@ export class GameEngine {
     get_width() {
         const ret = wasm.gameengine_get_width(this.__wbg_ptr);
         return ret >>> 0;
+    }
+    /**
+     * Data dunia yang berubah tiap frame (pemain, senter, musuh, pintu terbuka, pickup terambil, drop clue).
+     * @returns {string}
+     */
+    get_world_dynamic_json() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.gameengine_get_world_dynamic_json(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
+     * Data dunia yang STATIS per level (peta, palet, terminal, pintu, pickup) untuk renderer HD-2D. Panggil saat level berganti.
+     * @returns {string}
+     */
+    get_world_static_json() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.gameengine_get_world_static_json(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
     }
     /**
      * @param {string} json
@@ -201,6 +249,13 @@ export class GameEngine {
      */
     set_god_mode(enabled) {
         wasm.gameengine_set_god_mode(this.__wbg_ptr, enabled);
+    }
+    /**
+     * true = sprite pemain digambar oleh lapisan HD di JS, jadi mesin tidak menggambar pemain.
+     * @param {boolean} on
+     */
+    set_hero_overlay(on) {
+        wasm.gameengine_set_hero_overlay(this.__wbg_ptr, on);
     }
     /**
      * @param {number} mask
