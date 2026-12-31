@@ -116,6 +116,7 @@ pub fn render_explore(
     enemies: &[Enemy],
     is_solid_tile: &dyn Fn(usize, usize) -> bool,
     sprite_atlas: Option<&SpriteAtlas>,
+    draw_player_body: bool,
 ) {
     clear(buf, [8, 10, 14]);
     let pal = level.palette;
@@ -322,7 +323,9 @@ pub fn render_explore(
     // 5. Kroyte (top-down)
     let px = (player_pos.x + 8.0 - cam_x).round() as i32;
     let py = (player_pos.y + 8.0 - cam_y).round() as i32;
-    draw_player(buf, px, py, torch_dir, moving, tick, sprite_atlas);
+    if draw_player_body {
+        draw_player(buf, px, py, torch_dir, moving, tick, sprite_atlas);
+    }
 
     // 6. Pencahayaan Senter Kerucut 72-ray + Radius Darurat Baterai
     if !debug_light {
